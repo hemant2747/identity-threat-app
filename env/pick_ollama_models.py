@@ -6,8 +6,8 @@ Purpose
     stop: they ask this script, which looks at what Ollama has and picks the best installed replacement:
 
       chat model       configured one if installed; else the first installed match from PREFERRED_CHAT
-                       (qwen3, qwen2.5, llama3.1, ...); else any installed chat model; else the built-in
-                       offline model (LLM_PROVIDER=fake) so the stack still runs
+                       (qwen3, qwen2.5, llama3.1, ...), general-purpose models before specialists (coder, math,
+                       vision); else any installed chat model; else the built-in offline model (LLM_PROVIDER=fake)
       embedding model  configured one if installed; else the first installed match from PREFERRED_EMBED
                        (nomic-embed-text, mxbai-embed-large, ...); else any installed embedding model; else the
                        offline hash embeddings (EMBEDDING_PROVIDER=hash, 384 dimensions)
@@ -43,6 +43,7 @@ PREFERRED_CHAT = ["qwen3", "qwen2.5", "llama3.1", "llama3.2", "llama3", "mistral
                   "phi4", "phi3", "granite3", "deepseek-r1"]  # good instruction followers first (prefix match)
 PREFERRED_EMBED = ["nomic-embed-text", "mxbai-embed-large", "snowflake-arctic-embed", "bge-m3", "all-minilm"]  # best first
 EMBED_NAME = re.compile(r"embed|bge|minilm|e5-|gte-|arctic|paraphrase", re.I)  # names of embedding-only models
+SPECIALIST = re.compile(r"coder|code|math|vision|llava|guard|sql", re.I)  # tuned for other jobs: last resort for narratives
 
 
 def call(url: str, path: str, body: dict | None = None, timeout: float = 10) -> dict:
@@ -78,12 +79,16 @@ def is_embedding(url: str, name: str) -> bool:
 
 
 def pick(candidates: list[str], preferred: list[str]) -> str | None:
-    """First installed model matching the preference list (prefix match), else the first candidate."""
-    for p in preferred:  # in order of preference
-        for c in candidates:  # installed models of the right kind
-            if base(c) == p or base(c).startswith(p + ":") or c.startswith(p):  # e.g. qwen3:4b matches "qwen3"
-                return c  # best match
-    return candidates[0] if candidates else None  # anything, or nothing
+    """Best installed model: general-purpose ones first (preference list, then any), specialists (coder...) last."""
+    general = [c for c in candidates if not SPECIALIST.search(c)]  # instruction-following models
+    for group in (general, candidates):  # general models first; a coder model only if nothing else is installed
+        for p in preferred:  # in order of preference
+            for c in group:  # installed models of the right kind
+                if base(c) == p or base(c).startswith(p + ":") or c.startswith(p):  # e.g. qwen3:4b matches "qwen3"
+                    return c  # best match
+        if group:  # nothing on the list, but something usable
+            return group[0]  # first one
+    return None  # nothing installed
 
 
 def main(argv: list[str]) -> int:  # entry point; always exit code 0

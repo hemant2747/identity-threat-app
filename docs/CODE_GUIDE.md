@@ -720,9 +720,9 @@ The frontend's TypeScript copies of these shapes (what the console reads) are in
 
 | Where | Run | Tests | Covers |
 |---|---|---|---|
-| `ai/tests/test_platform.py` | `cd ai && .venv/bin/python -m pytest -q` (33 tests, offline) | filter semantics, JSON vs Mongo parity, JSON file format, fingerprint mismatch, chunking, injection rules, audit tampering, config validation, every LLM provider class | `ai/core/*` |
+| `ai/tests/test_platform.py` | `cd ai && .venv/bin/python -m pytest -q` (34 tests, offline) | filter semantics, JSON vs Mongo parity, JSON file format, fingerprint mismatch, chunking, injection rules, audit tampering, config validation, every LLM provider class | `ai/core/*` |
 | `ai/tests/test_knowledge.py` | (same run) | right runbook first, retriever filters, narrative citations, incident memory, fail-open, MongoDB parity | `ai/itdr/knowledge.py`, `ai/core/vectorstore/*` |
-| `ai/tests/test_itdr.py` | (same run) | quality gates via `evaluate()`, interrupt/resume with silence = reject, restart durability (SQLite), forensics ranking, log-field injection | `ai/itdr/*` |
+| `ai/tests/test_itdr.py` | (same run) | quality gates via `evaluate()`, interrupt/resume with silence = reject, restart durability (SQLite), parallel responses sharing one SQLite checkpointer, forensics ranking, log-field injection | `ai/itdr/*` |
 | `ai/tests/test_agent_api.py` | (same run) | probes without token, 401 without the service token, inline and background responses, approver recorded as sent by the backend, 409 on replay, 422 on bad bodies, search | `ai/agent_api/*` |
 | `backend/tests/test_api.py` | `cd backend && .venv/bin/python -m pytest -q` (8 tests) | 401 / 403 before the agent is called, service token + request id forwarded, user token not forwarded, approver from token, 409 / 404 pass-through, 503 / 502 / 504 mapping, token-mismatch hint, dev users, readiness | `backend/app/*` (fake agent through `httpx.ASGITransport`) |
 | `frontend/` | `npm run lint && npm run typecheck && npm run build` | ESLint (React rules), strict TypeScript, a production build that also validates the Next.js 16 Cache Components rules | `frontend/*` |
@@ -823,6 +823,7 @@ Replace the `else` branch in `IdentityActionExecutor.execute` (`ai/itdr/response
 | Console: "The backend is not reachable" | Backend stopped | `./start-all.sh backend`; read `logs/backend.log` |
 | Incident stays "Agents working" for minutes | The local LLM is slow (CPU-only), or stuck | Watch `logs/agent.log`; a smaller model (`qwen3:4b`, `llama3.1:8b`) or `AGENT_WORKERS=1` on small machines |
 | Incident shows "Response failed" | The response graph raised (LLM error, store error) | The message is on the page; the stack trace is in `logs/agent.log` under the same time |
+| `sqlite3.OperationalError: database is locked` in `logs/agent.log` | Two processes use `ai/data/checkpoints.sqlite` (a second agent service started by hand), or a version before the start-up fix | One agent at a time (`./start-all.sh --status`); the agent now opens SQLite once at start-up and waits up to 30 s for a lock |
 | Console says the incident is not known | The agent service restarted; its incident list is in memory | Run detection again; paused decisions still work with `CHECKPOINTER=sqlite` |
 | `EmbeddingMismatch: ... was built with embeddings ...` | Embedding settings changed since the collection was built | `./start-all.sh` rebuilds it; by hand `python -m scripts.ingest_knowledge --force` (inside `ai/`) |
 | `ValueError: LLM_PROVIDER=openai needs LLM_API_KEY` | Hosted provider without a key | Set `LLM_API_KEY` in `.env` |

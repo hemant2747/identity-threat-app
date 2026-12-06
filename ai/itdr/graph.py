@@ -37,6 +37,7 @@ Uses
 from __future__ import annotations  # postponed annotations
 
 import operator  # operator.add = list concatenation reducer for parallel branches
+import threading  # compile the response graph once, even when several threads start at the same time
 import time  # timings
 import uuid  # batch ids
 from typing import Annotated, Any, TypedDict  # graph state typing
@@ -295,13 +296,16 @@ def build_response_graph(checkpointer: Any | None = None):
 
 
 _RESP = None  # compiled response graph (built once per process)
+_RESP_LOCK = threading.Lock()  # the agent service's response pool starts several graphs at the same moment
 
 
 def response_graph():
     """The compiled response graph with the configured checkpointer."""
     global _RESP  # module-level cache
     if _RESP is None:  # first call in this process
-        _RESP = build_response_graph(get_checkpointer())  # compile with the configured checkpointer
+        with _RESP_LOCK:  # one compile and one checkpointer, not one per thread
+            if _RESP is None:  # another thread may have compiled it while we waited
+                _RESP = build_response_graph(get_checkpointer())  # compile with the configured checkpointer
     return _RESP  # reuse
 
 

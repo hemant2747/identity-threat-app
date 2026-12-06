@@ -18,7 +18,7 @@ The repository holds three services, each in its own folder:
 
 | Folder | What it is | Language | Tests |
 |---|---|---|---|
-| [`ai/`](ai/README.md) | the agents: detection and response graphs, LLM and embedding factories, JSON / MongoDB vector store, knowledge base | Python 3.10+ | 33 (offline) |
+| [`ai/`](ai/README.md) | the agents: detection and response graphs, LLM and embedding factories, JSON / MongoDB vector store, knowledge base | Python 3.10+ | 34 (offline) |
 | [`backend/`](backend/README.md) | the public API: dev or Entra ID tokens, Admin role checks, forwards to the agent service | Python 3.10+ | 8 (fake agent) |
 | [`frontend/`](frontend/README.md) | the console: incidents, evidence chain, approvals, knowledge search, system status | TypeScript, Next.js 16, React 19 | lint, types, build |
 
@@ -181,7 +181,7 @@ Interactive docs: http://127.0.0.1:8000/docs (backend) and http://127.0.0.1:8100
 
 ```bash
 make test                         # or .\tasks.ps1 test - every service
-cd ai && .venv/bin/python -m pytest -q        # 33 tests: detection, interrupt/resume, restart durability, injection,
+cd ai && .venv/bin/python -m pytest -q        # 34 tests: detection, interrupt/resume, restart durability, injection,
                                               #   both vector backends, every LLM switch, the agent HTTP API
 cd backend && .venv/bin/python -m pytest -q   # 8 tests: auth, roles, approver from token, error mapping, request ids
 cd frontend && npm run lint && npm run typecheck && npm run build

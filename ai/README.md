@@ -39,7 +39,7 @@ core/        config.py (settings), llm.py, embeddings.py, vectorstore/ (json_sto
 itdr/        generator, normalize, detectors, identity_graph, correlation, knowledge, response, graph, evaluate
 scripts/     ingest_knowledge (--force / --if-needed), doctor, demo, a6_scale
 data/        knowledge/*.md, vectors/knowledge.json (committed, hash embeddings), runtime files (git-ignored)
-tests/       33 offline tests (conftest pins a fake LLM, hash embeddings, JSON vectors, a temp data dir)
+tests/       34 offline tests (conftest pins a fake LLM, hash embeddings, JSON vectors, a temp data dir)
 ```
 
 ## Tools

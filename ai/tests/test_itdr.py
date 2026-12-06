@@ -115,3 +115,54 @@ def test_paused_approval_survives_a_restart_with_sqlite(monkeypatch):  # approva
     finally:
         monkeypatch.setenv("CHECKPOINTER", "memory")  # back to in-memory
         restart()  # leave the other tests with the in-memory checkpointer
+
+
+def test_parallel_responses_share_one_sqlite_checkpointer(monkeypatch):  # regression: "database is locked" on Windows
+    import threading  # parallel response threads, like the agent service's pool
+    import time  # slow constructor
+
+    import pytest  # for importorskip
+
+    pytest.importorskip("langgraph.checkpoint.sqlite")  # installed by the [dev] extra
+    import langgraph.checkpoint.sqlite as LS  # to count connections
+
+    import itdr.graph as G  # graph cache
+    from core.checkpoint import reset_checkpointer  # drops the saver
+    from core.config import get_settings  # settings cache
+
+    made = []  # one entry per SqliteSaver created
+    orig = LS.SqliteSaver.__init__  # real constructor
+
+    def slow_init(self, *a, **k):  # widen the race window so the test is deterministic
+        made.append(1)  # count it
+        time.sleep(0.2)  # give the other threads time to arrive
+        orig(self, *a, **k)  # build it for real
+
+    monkeypatch.setattr(LS.SqliteSaver, "__init__", slow_init)  # patched for this test only
+    monkeypatch.setenv("CHECKPOINTER", "sqlite")  # the setting that failed on Windows
+    get_settings.cache_clear()  # re-read env
+    reset_checkpointer()  # no saver yet
+    G._RESP = None  # no compiled graph yet
+    try:  # always restore afterwards
+        out = run_detection()  # four incidents
+        barrier = threading.Barrier(len(out["incidents"]))  # start all response graphs at the same instant
+        errors, graphs = [], []  # failures and compiled graph ids
+
+        def respond(inc):  # what each pool thread does
+            barrier.wait()  # all together
+            try:
+                graphs.append(id(G.response_graph()))  # which compiled graph this thread got
+                start_response(out["batch_id"], inc)  # runs until done or paused
+            except Exception as exc:  # e.g. sqlite3.OperationalError: database is locked
+                errors.append(repr(exc))  # remember it
+
+        threads = [threading.Thread(target=respond, args=(i,)) for i in out["incidents"]]  # one per incident
+        [t.start() for t in threads]  # go
+        [t.join() for t in threads]  # wait
+        assert errors == []  # every response graph ran
+        assert len(made) == 1 and len(set(graphs)) == 1  # one SQLite connection and one compiled graph per process
+    finally:
+        monkeypatch.setenv("CHECKPOINTER", "memory")  # back to in-memory
+        get_settings.cache_clear()  # re-read env
+        reset_checkpointer()  # drop the SQLite saver
+        G._RESP = None  # rebuilt with the in-memory checkpointer

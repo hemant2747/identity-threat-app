@@ -31,6 +31,7 @@ from __future__ import annotations  # postponed annotations
 import logging  # access and error logs
 import time  # request duration
 import uuid  # request ids
+from contextlib import asynccontextmanager  # start-up hook
 
 from fastapi import Depends, FastAPI, Request  # app, dependencies, request object
 from fastapi.responses import JSONResponse  # explicit status codes
@@ -45,12 +46,25 @@ from .security import require_service_token  # shared secret for /metrics
 log = logging.getLogger("api")  # logger "api"
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start-up: open the checkpointer and compile the response graph once, before the first request."""
+    from itdr.graph import response_graph  # imported here: building it touches the configured checkpointer
+
+    try:  # a broken checkpointer must not stop the service; the first response will report the error
+        response_graph()  # one SQLite connection + table setup, in this thread, before any parallel response
+        log.info("response graph ready (checkpointer: %s)", get_settings().checkpointer)  # visible in logs/agent.log
+    except Exception:  # e.g. MongoDB down with CHECKPOINTER=mongo
+        log.exception("could not prepare the response graph at start-up")  # full trace in logs/agent.log
+    yield  # the service runs here
+
+
 def create_app() -> FastAPI:
     """Application factory: build and configure the agent service."""
     s = get_settings()  # current configuration
     setup_logging(s.log_level)  # same format as uvicorn's lines
     setup_tracing()  # OpenTelemetry export if OTEL_ENDPOINT is set
-    app = FastAPI(title="A6 agent service", version="0.2.0",  # the application object
+    app = FastAPI(title="A6 agent service", version="0.2.0", lifespan=lifespan,  # the application object
                   description="LangGraph detection and response agents; called by the A6 backend only")
 
     @app.middleware("http")
