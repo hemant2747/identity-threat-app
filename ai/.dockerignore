@@ -1,0 +1,9 @@
+# local venv, caches and runtime data stay out of the image
+.venv
+**/__pycache__
+.pytest_cache
+data/audit
+data/eval
+data/checkpoints.sqlite*
+data/vectors-*
+.env

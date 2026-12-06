@@ -1,53 +1,64 @@
 <#
   tasks.ps1 - task runner for Windows PowerShell (the Makefile has the same targets for bash).
 
-  Purpose : one command per common job, so you do not have to remember module paths.
+  Purpose : one short command per common job across the three services (ai\, backend\, frontend\).
   Outcome :
-    .\tasks.ps1 setup                      # create .venv, install everything, create .env
-    .\tasks.ps1 env ollama-json            # switch profile: offline | ollama-json | ollama-mongo | openai | azure-openai | anthropic-ollama | lmstudio
-    .\tasks.ps1 ingest                     # (re)build the knowledge vectors for the current embeddings
-    .\tasks.ps1 doctor                     # check LLM, embeddings and vector store
-    .\tasks.ps1 demo                       # end-to-end run in the terminal
-    .\tasks.ps1 run                        # API on http://localhost:8000/docs
-    .\tasks.ps1 test | eval | scale | mongo-up | mongo-down
+    .\tasks.ps1 start | stop | status | logs | smoke     # the whole stack (start-all.ps1 / stop-all.ps1)
+    .\tasks.ps1 env ollama-json                          # switch .env to a profile from env\ (keeps secrets)
+                                                         # profiles: offline | ollama-json | ollama-mongo | openai |
+                                                         #           azure-openai | anthropic-ollama | lmstudio
+    .\tasks.ps1 setup                                    # ai\.venv, backend\.venv, frontend\node_modules
+    .\tasks.ps1 test                                     # agent + backend tests, frontend lint/types/build
+    .\tasks.ps1 ingest | doctor | demo | eval | scale    # agent-service tools (run inside ai\)
+    .\tasks.ps1 mongo-up | mongo-down | docker-up | docker-down
 
   If scripts are blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 #>
 # first argument = task name, second = optional argument (profile name, demo option)
 param([Parameter(Position = 0)][string]$Task = "help", [Parameter(Position = 1)][string]$Arg = "")
-# stop on the first error
-$ErrorActionPreference = "Stop"
+# "Continue": native tools write progress to stderr; failures are checked with exit codes
+$ErrorActionPreference = "Continue"
 # always run from the repository folder, wherever the script was called from
 Set-Location $PSScriptRoot
-# use the virtual environment's Python if it exists, otherwise the one on PATH
-$py = if (Test-Path ".venv\Scripts\python.exe") { ".venv\Scripts\python.exe" } else { "python" }
+# each service's interpreter (created by setup or start-all.ps1)
+$aiPy = Join-Path $PSScriptRoot "ai\.venv\Scripts\python.exe"
+$bePy = Join-Path $PSScriptRoot "backend\.venv\Scripts\python.exe"
+# system Python for env\apply.py, e2e\smoke.py and creating the venvs
+$sysPy = if (Get-Command py -ErrorAction SilentlyContinue) { @("py", "-3") } else { @("python") }
+function SysPy { & $sysPy[0] @($sysPy | Select-Object -Skip 1) @args }
 
 switch ($Task) {
-  "setup" {
-    if (-not (Test-Path ".venv")) { python -m venv .venv }        # create the virtual environment once
-    $py = ".venv\Scripts\python.exe"
-    & $py -m pip install --upgrade pip
-    & $py -m pip install -e ".[all]"                              # editable install with all provider extras
-    if (-not (Test-Path ".env")) { Copy-Item .env.example .env }  # offline defaults
-    Write-Host "Done. Activate with: .\.venv\Scripts\Activate.ps1"
-  }
+  "start" { & .\start-all.ps1 }                                         # agent, backend, frontend
+  "stop" { & .\stop-all.ps1 }                                           # stop all three
+  "status" { & .\start-all.ps1 -Status }                                # what is running
+  "logs" { Get-Content logs\agent.log, logs\backend.log, logs\frontend.log -Tail 20 -Wait }   # follow (newest file first)
+  "smoke" { SysPy e2e\smoke.py }                                        # end-to-end check of the running stack
   "env" {
-    if (-not $Arg) { throw "usage: .\tasks.ps1 env <profile>   (files in env\)" }
-    $profileFile = "env\$Arg.env"
-    if (-not (Test-Path $profileFile)) { throw "no such profile: $profileFile" }
-    # .env.example first, the profile after it: later values win
-    Get-Content .env.example, $profileFile | Set-Content -Encoding utf8 .env
-    Write-Host "Wrote .env from .env.example + $profileFile"
-    Write-Host "If the embedding settings changed, run: .\tasks.ps1 ingest"
+    if (-not $Arg) { SysPy env\apply.py --list; break }                 # show the profiles
+    SysPy env\apply.py $Arg                                             # .env = example + profile, secrets kept
   }
-  "ingest" { & $py -m scripts.ingest_knowledge --force }             # rebuild data/vectors/knowledge.json or the Mongo collection
-  "doctor" { & $py -m scripts.doctor }                               # OK/FAIL per component
-  "demo" { & $py -m scripts.demo $Arg }                              # e.g. .\tasks.ps1 demo --decision=reject
-  "run" { & $py -m uvicorn app.main:app --reload --port 8000 }       # http://localhost:8000/docs
-  "test" { & $py -m pytest -q }                                      # offline test suite
-  "eval" { & $py -m itdr.evaluate }                                  # writes data\eval\a6_report.json
-  "scale" { & $py -m scripts.a6_scale }                              # 200 / 500 / 2,000 users
-  "mongo-up" { docker compose up -d mongo }                          # MongoDB with vector search
+  "setup" {
+    if (-not (Test-Path ".env")) { Copy-Item .env.example .env }
+    if (-not (Test-Path $aiPy)) { SysPy -m venv ai\.venv }
+    & $aiPy -m pip install -e "ai[all]"                                 # agent service with every provider
+    if (-not (Test-Path $bePy)) { SysPy -m venv backend\.venv }
+    & $bePy -m pip install -e "backend[dev]"                            # backend
+    Push-Location frontend; npm.cmd ci; Pop-Location                    # frontend
+  }
+  "test" {
+    Push-Location ai; & $aiPy -m pytest -q; $a = $LASTEXITCODE; Pop-Location
+    Push-Location backend; & $bePy -m pytest -q; $b = $LASTEXITCODE; Pop-Location
+    Push-Location frontend; npm.cmd run lint; $c = $LASTEXITCODE; npm.cmd run typecheck; $d = $LASTEXITCODE; Pop-Location
+    if ($a + $b + $c + $d -ne 0) { Write-Host "some checks failed" -ForegroundColor Red; exit 1 }
+  }
+  "ingest" { Push-Location ai; & $aiPy -m scripts.ingest_knowledge --force; Pop-Location }   # rebuild the vectors
+  "doctor" { Push-Location ai; & $aiPy -m scripts.doctor; Pop-Location }                     # OK/FAIL per component
+  "demo" { Push-Location ai; & $aiPy -m scripts.demo $Arg; Pop-Location }                    # e.g. .\tasks.ps1 demo --decision=reject
+  "eval" { Push-Location ai; & $aiPy -m itdr.evaluate; Pop-Location }                        # ai\data\eval\a6_report.json
+  "scale" { Push-Location ai; & $aiPy -m scripts.a6_scale; Pop-Location }                    # 200 / 500 / 2,000 users
+  "mongo-up" { docker compose up -d mongo }                                                  # MongoDB with vector search
   "mongo-down" { docker compose down }
-  default { Get-Content $PSCommandPath -TotalCount 18 | Select-Object -Skip 1 }   # print the help block above
+  "docker-up" { docker compose --profile app up -d --build }                                 # whole stack in containers
+  "docker-down" { docker compose --profile app down }
+  default { Get-Content $PSCommandPath -TotalCount 16 | Select-Object -Skip 1 }              # print the help block above
 }

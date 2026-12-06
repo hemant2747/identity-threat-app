@@ -2,77 +2,108 @@
 
 A multi-agent system built with **LangGraph** and **LangChain** that detects identity attack chains in Microsoft Entra ID and Okta logs, turns noisy alerts into incidents with MITRE ATT&CK techniques and attack paths, looks up the right response runbook in a **vector store**, contains automatically where it is safe, and waits for a human, durably, where it is not.
 
-Everything that matters is switchable from `.env`:
+The repository holds three services, each in its own folder:
+
+```text
+ browser ──> frontend/  Next.js 16 console          127.0.0.1:3000   logs/frontend.log
+               │  /api proxy (same request id)
+               v
+             backend/   FastAPI gateway: sign-in,    127.0.0.1:8000   logs/backend.log
+               │        roles, approver from token
+               │  X-Service-Token (shared secret)
+               v
+             ai/        FastAPI agent service:       127.0.0.1:8100   logs/agent.log
+                        LangGraph agents, LLM, embeddings, vector store, checkpoints, audit
+```
+
+| Folder | What it is | Language | Tests |
+|---|---|---|---|
+| [`ai/`](ai/README.md) | the agents: detection and response graphs, LLM and embedding factories, JSON / MongoDB vector store, knowledge base | Python 3.10+ | 33 (offline) |
+| [`backend/`](backend/README.md) | the public API: dev or Entra ID tokens, Admin role checks, forwards to the agent service | Python 3.10+ | 8 (fake agent) |
+| [`frontend/`](frontend/README.md) | the console: incidents, evidence chain, approvals, knowledge search, system status | TypeScript, Next.js 16, React 19 | lint, types, build |
+
+Everything that matters is switchable from the one `.env` at the repository root:
 
 | What | Variable | Options |
 |---|---|---|
 | Chat model | `LLM_PROVIDER` | `fake` (offline), `ollama` (local), `openai`, `azure_openai`, `anthropic`, `openai_compatible` (LM Studio, vLLM, llama.cpp) |
 | API key | `LLM_API_KEY` | your OpenAI / Azure / Anthropic key (not needed for `fake` and `ollama`) |
 | Embeddings | `EMBEDDING_PROVIDER` | `hash` (offline), `ollama`, `openai`, `azure_openai`, `sentence_transformers` |
-| Vector store | `VECTOR_BACKEND` | `json` (plain JSON files in `data/vectors/`, committed in the repo), `mongo` (MongoDB `$vectorSearch`) |
+| Vector store | `VECTOR_BACKEND` | `json` (plain JSON files in `ai/data/vectors*/`), `mongo` (MongoDB `$vectorSearch`) |
 | Paused approvals | `CHECKPOINTER` | `memory`, `sqlite`, `mongo` |
-| Audit log | `AUDIT_BACKEND` | `file`, `mongo` |
-
-The default is fully offline: no key, no model download, no database. It runs in seconds and is what the tests use.
+| Ports | `FRONTEND_PORT`, `BACKEND_PORT`, `AGENT_PORT` | 3000, 8000, 8100 |
 
 ---
 
-## Quick start (Windows PowerShell)
+## Quick start
 
-```powershell
-cd E:\DEC-PROJECT-2026\a6-identity-threat-response
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[all]"
-copy .env.example .env
+Needs **Python 3.10+**, **Node.js 20.9+**, and **Ollama** if `.env` uses it (the `.env` on this machine does: `qwen3:8b` + `nomic-embed-text`).
 
-python -m pytest -q              # 32 tests, offline
-python -m scripts.demo           # detect -> enrich -> contain -> approve, in the terminal
-python -m uvicorn app.main:app --reload --port 8000    # then open http://localhost:8000/docs
+```bash
+ollama pull qwen3:8b             # once, if .env uses Ollama
+ollama pull nomic-embed-text
+
+./start-all.sh                   # Git Bash / WSL / Linux / macOS
+.\start-all.ps1                  # Windows PowerShell
 ```
 
-Or use the task runner: `.\tasks.ps1 setup`, `.\tasks.ps1 demo`, `.\tasks.ps1 run`, `.\tasks.ps1 test`.
-(If PowerShell blocks scripts: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.)
+Then open **http://127.0.0.1:3000**, sign in as `frank` (admin), press **Run detection**, open an incident and approve or reject the high-risk steps. Sign in as `erin` in another tab to see the read-only view.
 
-On bash / WSL / macOS: `python -m venv .venv && source .venv/bin/activate`, then the same commands, or `make setup`, `make demo`, `make run`.
+On the first run the script creates `.env` (if missing) and a shared `AGENT_SERVICE_TOKEN`, creates `ai/.venv` and `backend/.venv`, installs the frontend's `node_modules`, checks Ollama has the models, builds the knowledge vectors for the configured embedding model, then starts **agent → backend → frontend** and waits until each answers its health check. Later starts take seconds.
 
-Requires Python 3.10 or newer.
+| Command | What it does |
+|---|---|
+| `./start-all.sh` | start all three in the background (returns when they are healthy) |
+| `./start-all.sh -f` | start, then follow the three logs; **Ctrl+C stops everything** |
+| `./start-all.sh backend frontend` | start only some services |
+| `./start-all.sh --status` | what is running, with pids and ports |
+| `./start-all.sh --prod` | frontend as a production build (`next build` + `next start`) |
+| `./stop-all.sh` | stop all three (whole process trees) |
+| `python e2e/smoke.py` | end-to-end check of the running stack, the way a browser uses it |
+
+PowerShell has the same switches: `.\start-all.ps1 -Follow`, `-Status`, `-Prod`, `.\stop-all.ps1`. (If scripts are blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.) The task runners wrap the same commands: `make start|stop|status|logs|smoke|test` and `.\tasks.ps1 start|stop|status|logs|smoke|test`.
+
+## Logs
+
+Each service appends to its own file in [`logs/`](logs/README.md); every start adds a `===== ... starting =====` line, every stop a `stopped` line.
+
+| File | Contents |
+|---|---|
+| `logs/agent.log` | knowledge ingestion, one line per request, agent and LLM errors with stack traces |
+| `logs/backend.log` | one line per request **with the signed-in user**, agent-call failures |
+| `logs/frontend.log` | Next.js start, page requests, one line per `/api` call, server errors, browser console errors (dev) |
+
+The same request id travels through all three, so one action can be followed end to end:
+
+```text
+$ grep rid=7f3a9c01d2e4 logs/*.log
+logs/frontend.log: ... INFO  [frontend] proxy: rid=7f3a9c01d2e4 POST /a6/detect 200 470.2ms
+logs/backend.log:  ... INFO  [backend] api: rid=7f3a9c01d2e4 user=frank POST /a6/detect 200 455.1ms
+logs/agent.log:    ... INFO  [agent] api: rid=7f3a9c01d2e4 POST /v1/detect 200 412.8ms
+```
 
 ---
 
 ## Switching the LLM
 
-Ready-made profiles live in `env/`. A profile is `.env.example` plus a few overrides:
+Ready-made profiles live in `env/`. Applying one rewrites `.env` from `.env.example` plus the profile, and keeps this machine's secrets (service token, JWT secret, API keys):
 
-```powershell
-.\tasks.ps1 env ollama-json        # PowerShell
-make env PROFILE=ollama-json       # bash
+```bash
+python env/apply.py ollama-json        # or: make env PROFILE=ollama-json  /  .\tasks.ps1 env ollama-json
+./stop-all.sh && ./start-all.sh        # restart; vectors are rebuilt if the embedding model changed
 ```
 
-| Profile | Chat model | Embeddings | Vector store |
+| Profile | Chat model | Embeddings | Vectors |
 |---|---|---|---|
-| `offline` | fake (deterministic) | hash | JSON files |
-| `ollama-json` | Ollama `qwen3:8b` | Ollama `nomic-embed-text` (768) | JSON files |
+| `offline` | fake (deterministic) | hash | `ai/data/vectors/` (committed) |
+| `ollama-json` | Ollama `qwen3:8b` | Ollama `nomic-embed-text` (768) | `ai/data/vectors-ollama/` |
 | `ollama-mongo` | Ollama `qwen3:8b` | Ollama `nomic-embed-text` (768) | MongoDB `$vectorSearch` |
-| `openai` | OpenAI `gpt-4.1-mini` (API key) | `text-embedding-3-small` (1536) | JSON files |
-| `azure-openai` | Azure OpenAI deployment (key or Entra ID) | Azure embedding deployment | JSON files |
-| `anthropic-ollama` | Anthropic (API key) | Ollama `nomic-embed-text` | JSON files |
-| `lmstudio` | any OpenAI-compatible server on `LLM_BASE_URL` | hash | JSON files |
+| `openai` | OpenAI `gpt-4.1-mini` (API key) | `text-embedding-3-small` (1536) | `ai/data/vectors-openai/` |
+| `azure-openai` | Azure OpenAI deployment (key or Entra ID) | Azure embedding deployment | `ai/data/vectors-azure/` |
+| `anthropic-ollama` | Anthropic (API key) | Ollama `nomic-embed-text` | `ai/data/vectors-ollama/` |
+| `lmstudio` | any OpenAI-compatible server on `LLM_BASE_URL` | hash | `ai/data/vectors/` |
 
-### Local LLM with Ollama
-
-```powershell
-ollama pull qwen3:8b             # or qwen3:4b / llama3.1:8b on smaller machines
-ollama pull nomic-embed-text
-.\tasks.ps1 env ollama-json
-python -m scripts.ingest_knowledge --force     # re-embed the knowledge base with the new embedding model
-python -m scripts.doctor                       # checks the model, the embeddings and the vector store
-python -m scripts.demo
-```
-
-### Hosted model with an API key
-
-Edit `.env` (never commit it; it is in `.gitignore`):
+For a hosted model, edit `.env` (never commit it; it is in `.gitignore`):
 
 ```ini
 LLM_PROVIDER=openai
@@ -80,37 +111,13 @@ LLM_MODEL=gpt-4.1-mini
 LLM_API_KEY=sk-...
 ```
 
-Embeddings can stay local (`EMBEDDING_PROVIDER=ollama` or `hash`) or move to the same provider; `EMBEDDING_API_KEY` defaults to `LLM_API_KEY`. A missing key fails at start-up with a clear message, not at the first request.
-
-Only the incident **narrative** uses the chat model. Detection, correlation, attack paths and the containment plan are deterministic code, so switching models never changes what gets contained.
-
----
+A missing key fails at start-up with a clear message, not at the first request. Only the incident **narrative** uses the chat model: detection, correlation, attack paths and the containment plan are deterministic code, so switching models never changes what gets contained.
 
 ## Switching the vector store
 
-### JSON files in the repo (default)
-
-`data/vectors/knowledge.json` holds the knowledge base: a manifest (embedding fingerprint, dimensions, count) and one record per line with its text, metadata and embedding. It is committed, so a fresh clone works immediately, and a changed runbook shows up as a readable diff. Closed incidents are written to `data/vectors/incident_memory.json` (git-ignored).
-
-### MongoDB with vector search
-
-```powershell
-docker compose up -d mongo                    # mongodb/mongodb-atlas-local: mongod + mongot, supports $vectorSearch
-.\tasks.ps1 env ollama-mongo                  # or set VECTOR_BACKEND=mongo in your own .env
-python -m scripts.ingest_knowledge --force    # writes the collection and creates the vector index (waits until queryable)
-python -m scripts.demo
-```
-
-`MONGO_VECTOR_MODE=atlas` uses `$vectorSearch` with the metadata filters declared as filter fields in the index; `client` works on any MongoDB (filter in MongoDB, cosine in Python). MongoDB Atlas works the same way with your Atlas connection string in `MONGO_URI`.
-
-### When you change embeddings
-
-Vectors from two different models are not comparable. Every collection records the embedding **fingerprint** (`provider:model:dim`) it was built with, and the store refuses to search with a different configuration. The error tells you what to run:
-
-```text
-EmbeddingMismatch: knowledge.json was built with embeddings 'hash:feature-hash-v1:384' but the current config
-is 'ollama:nomic-embed-text:768'. Rebuild it: python -m scripts.ingest_knowledge --force
-```
+- **JSON files (default)**: `ai/data/vectors/knowledge.json` holds the knowledge base built with the offline hash embeddings - a manifest (embedding fingerprint, dimensions, count) and one record per line. It is committed, so a fresh clone works immediately. Other embedding models write to their own folder (`VECTOR_DIR`), so switching profiles never overwrites it.
+- **MongoDB**: `docker compose up -d mongo`, then `python env/apply.py ollama-mongo` and `./start-all.sh`. `MONGO_VECTOR_MODE=atlas` uses `$vectorSearch` with filter fields; `client` works on any MongoDB. MongoDB Atlas works the same with your connection string in `MONGO_URI`.
+- **Changing embeddings**: every collection records the embedding fingerprint (`provider:model:dim`) it was built with and refuses to search with another. `start-all.*` rebuild it automatically (`ingest_knowledge --if-needed`); by hand: `cd ai && .venv/bin/python -m scripts.ingest_knowledge --force`.
 
 ---
 
@@ -140,35 +147,44 @@ flowchart LR
   N -.-> V
 ```
 
-- **Detection graph**: normalises Entra sign-in, Entra audit and Okta System Log events onto one schema; eight detector agents run in parallel with LangGraph `Send` (impossible travel, MFA fatigue, password spray, token reuse, privilege escalation, OAuth consent, service-principal persistence, anomalous service-principal sign-in); the correlation agent groups signals into incidents with union-find and time-bounded indicator links.
-- **Response graph** (one checkpointed thread per incident): attack paths on the identity graph, rarity-weighted forensics, the **playbook agent** (retrieves runbooks and MITRE notes from the vector store through a LangChain retriever), the **memory agent** (finds similar closed incidents in the vector store), and a narrative written by the LLM through an LCEL chain that cites runbooks as `[kb:<id>]`. Low-risk actions run immediately; high-risk ones pause on `interrupt()` until an admin decides, from any replica, even after a restart (with `CHECKPOINTER=sqlite` or `mongo`).
-- **Safety**: the approver comes from the token, silence rejects, a second decision returns 409, every step is in a hash-chained audit log, attacker-controlled strings (app names, user agents) are clipped and scanned before the LLM sees them, a narrative that downplays a real incident is replaced, and the knowledge agents are fail-open so containment never waits on retrieval.
+- **Detection graph** (fast, answered inline): normalises Entra sign-in, Entra audit and Okta System Log events onto one schema; eight detector agents run in parallel with LangGraph `Send`; the correlation agent groups signals into incidents.
+- **Response graph** (one checkpointed thread per incident, run on a background pool so a slow local LLM never blocks the UI): attack paths, rarity-weighted forensics, the **playbook agent** (runbooks from the vector store through a LangChain retriever), the **memory agent** (similar closed incidents), and an LLM narrative that cites runbooks as `[kb:<id>]`. Low-risk actions run immediately; high-risk ones pause on `interrupt()` until an admin decides in the console.
+- **Safety**: only the backend can call the agent service (shared secret, loopback only); the approver is the signed-in admin from the token, never the request body; silence rejects; a second decision returns 409; every step is in a hash-chained audit log; attacker-controlled log strings are clipped and scanned before the LLM sees them and rendered as text (never HTML) in the console; a narrative that downplays a real incident is replaced.
 
 ## The API
 
+The browser uses the frontend's `/api` proxy; scripts can call the backend directly:
+
 ```powershell
-$t = (Invoke-RestMethod -Method Post "http://localhost:8000/auth/dev-token?user=frank").access_token
+$t = (Invoke-RestMethod -Method Post "http://127.0.0.1:8000/auth/dev-token?user=frank").access_token
 $h = @{Authorization = "Bearer $t"}
-$r = Invoke-RestMethod -Method Post http://localhost:8000/a6/detect -Headers $h -ContentType "application/json" -Body '{"days": 14}'
-$r.incidents | Format-Table incident_id, risk, identity, pending_approvals
-Invoke-RestMethod "http://localhost:8000/a6/knowledge/search?q=MFA%20push%20bombing&k=3" -Headers $h
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/a6/detect -Headers $h -ContentType "application/json" -Body '{"days": 14}'
+(Invoke-RestMethod http://127.0.0.1:8000/a6/incidents -Headers $h).incidents | Format-Table incident_id, risk, status, pending_approvals
 ```
 
-| Endpoint | Who | What |
+| Backend endpoint | Who | What |
 |---|---|---|
-| `POST /auth/dev-token?user=frank` | anyone (ENV=local only) | dev token; `frank` and `hemant` are admins, `erin` is read-only |
-| `POST /a6/detect` | admin | generate 14 days of telemetry, detect, start a response thread per incident |
-| `GET /a6/incidents/{id}` | any user | incident, runbooks, similar incidents, attack paths, actions, pending approvals |
+| `GET /auth/dev-users`, `POST /auth/dev-token?user=frank` | anyone (ENV=local only) | test users; `frank` and `hemant` are admins, `erin` is read-only |
+| `GET /auth/me` | signed in | id, roles, `is_admin` |
+| `POST /a6/detect` | admin | detect; response graphs start in the background (`"wait": true` to block) |
+| `GET /a6/incidents` | signed in | summary rows; `responding` tells how many are still running |
+| `GET /a6/incidents/{id}` | signed in | incident, narrative, runbooks, similar incidents, attack paths, actions, pending approvals |
 | `POST /a6/incidents/{id}/decision` | admin | `{"decisions": {"<action_id>": "approve"}}`; anything not approved is rejected |
-| `GET /a6/knowledge/search?q=...` | any user | semantic search over the runbook knowledge base |
-| `GET /ready`, `/health`, `/metrics` | ops | readiness (shows the active backends, never secrets), latency per agent |
+| `GET /a6/knowledge/search?q=...` | signed in | semantic search over the knowledge base |
+| `GET /health`, `/ready`, `/metrics` | ops | backend + agent readiness and configuration (never secrets), latency per agent step |
+
+Interactive docs: http://127.0.0.1:8000/docs (backend) and http://127.0.0.1:8100/docs (agent service; needs the service token).
 
 ## Tests and evaluation
 
-```powershell
-python -m pytest -q          # 32 tests: detection quality, interrupt/resume, restart durability, injection, both vector backends, every LLM switch
-python -m itdr.evaluate      # incident F1, false positives per day, evasive variants, gating, runbook hit@k
-python -m scripts.a6_scale   # timings and false positives at 200 / 500 / 2,000 users
+```bash
+make test                         # or .\tasks.ps1 test - every service
+cd ai && .venv/bin/python -m pytest -q        # 33 tests: detection, interrupt/resume, restart durability, injection,
+                                              #   both vector backends, every LLM switch, the agent HTTP API
+cd backend && .venv/bin/python -m pytest -q   # 8 tests: auth, roles, approver from token, error mapping, request ids
+cd frontend && npm run lint && npm run typecheck && npm run build
+python e2e/smoke.py               # the whole running stack, through the frontend
+cd ai && .venv/bin/python -m itdr.evaluate    # incident F1, false positives per day, evasive variants, gating, hit@k
 ```
 
 Offline results on the synthetic tenant: 4/4 attack chains (incident F1 1.0), 0 false incidents in 30 clean days, 2/4 held-out evasive variants detected, 100% of high-risk actions human-approved, and the right runbook ranked first for all four chains. All data is synthetic; re-run the evaluation with a real model before quoting model-quality numbers.
@@ -176,50 +192,52 @@ Offline results on the synthetic tenant: 4/4 attack chains (incident F1 1.0), 0 
 ## Project layout
 
 ```text
-docs/CODE_GUIDE.md    detailed code guide (start here to understand the code)
-core/                 platform: config (.env), LLM factory, embeddings, guardrails, audit, checkpoints, telemetry, chunking
-core/vectorstore/     VectorStore contract, JsonVectorStore, MongoVectorStore, LangChain retriever adapter
-itdr/                 the A6 agents: generator, normalize, detectors, identity_graph, correlation (narrative chain),
-                      knowledge (runbook RAG + incident memory), response, graph (LangGraph), api, evaluate
-app/                  FastAPI app and authentication
-scripts/              ingest_knowledge, doctor, demo, a6_scale
-data/knowledge/       runbooks, MITRE technique notes, approval policy (markdown with front matter)
-data/vectors/         JSON vector store (knowledge.json is committed)
-env/                  .env profiles
-tests/                offline test suite
+.env / .env.example     one configuration for all three services (.env is git-ignored)
+env/                    profiles + apply.py (switch .env, keep secrets)
+start-all.sh/.ps1       start agent -> backend -> frontend, logs appended to logs/
+stop-all.sh/.ps1        stop them
+logs/                   agent.log, backend.log, frontend.log (+ README)
+e2e/smoke.py            end-to-end check through the frontend
+ai/                     AI agent service (Python)        -> ai/README.md
+  agent_api/              FastAPI app: /v1 routes, background response pool, service-token check
+  core/                   config, LLM + embedding factories, vector stores, guardrails, audit, checkpoints, logs
+  itdr/                   the A6 agents: generator, detectors, correlation, knowledge, response, graphs, evaluate
+  scripts/                ingest_knowledge, doctor, demo, a6_scale
+  data/                   knowledge markdown, committed JSON vectors          -> ai/data/README.md
+  tests/                  offline test suite
+backend/                API gateway (Python)             -> backend/README.md
+  app/                    FastAPI app, auth, routes, agent client, config, logs
+  data/users.json         local test users
+  tests/                  tests with a fake agent
+frontend/               Next.js console (TypeScript)     -> frontend/README.md
+  app/                    routes: /, /incidents/[id], /knowledge, /system, /login, /api/[...path] proxy
+  components/             IncidentList, IncidentView, EvidenceChain, DecisionRail, ...
+  lib/                    API client, session, types, formatting, server log format
+docs/CODE_GUIDE.md      detailed code guide (start here to understand the code)
+docker-compose.yml      MongoDB, Ollama, and the three services in containers (--profile app)
 ```
 
 ## Adding knowledge
 
-Drop a markdown file in `data/knowledge/` with front matter:
-
-```yaml
----
-id: rb-mailbox-rule-abuse
-title: Runbook - Malicious inbox rules
-type: runbook                 # runbook | technique | policy
-techniques: [T1564.008]
-signals: [token_reuse]
----
-```
-
-then run `python -m scripts.ingest_knowledge --force` and commit the updated `data/vectors/knowledge.json`.
+Drop a markdown file in `ai/data/knowledge/` with front matter (`id`, `title`, `type: runbook | technique | policy`, `techniques`, `signals`), then restart with `./start-all.sh` after `cd ai && .venv/bin/python -m scripts.ingest_knowledge --force`, and commit the updated `ai/data/vectors/knowledge.json` if you use the offline profile.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `EmbeddingMismatch` | Embedding settings changed: `python -m scripts.ingest_knowledge --force` |
-| `LLM_PROVIDER=openai needs LLM_API_KEY` | Put the key in `.env` |
-| `ModuleNotFoundError: langchain_ollama` (or openai, anthropic, pymongo) | `pip install -e ".[all]"` |
-| Doctor says the model returns 768 dims but `EMBEDDING_DIM=384` | Set `EMBEDDING_DIM` to the model's size and re-ingest |
-| `$vectorSearch` errors or returns nothing right after ingest | The index is still building; ingest waits for it, otherwise retry after a few seconds |
-| Ollama answers include `<think>` blocks | Stripped automatically; or use a non-reasoning model such as `llama3.1:8b` |
+| `Ollama is not answering at http://localhost:11434` | start the Ollama app (or `ollama serve`), then `./start-all.sh` again |
+| `these models are missing: qwen3:8b` | `ollama pull qwen3:8b` (and `ollama pull nomic-embed-text`) |
+| `port 8000 is already in use` | another program uses it: stop it, or change `BACKEND_PORT` and `BACKEND_URL` in `.env` |
+| console says "agent service unavailable" | the agent is down: `./start-all.sh --status`, then read the end of `logs/agent.log` |
+| "backend and agent service tokens do not match" | `AGENT_SERVICE_TOKEN` differs (an `ai/.env` or `backend/.env` override?) - keep one value in the root `.env` |
+| `EmbeddingMismatch` | embedding settings changed: `./start-all.sh` rebuilds; by hand `ingest_knowledge --force` in `ai/` |
+| `LLM_PROVIDER=openai needs LLM_API_KEY` | put the key in `.env` |
+| Ollama answers include `<think>` blocks | stripped automatically; or use a non-reasoning model such as `llama3.1:8b` |
+| `$'\r': command not found` from `start-all.sh` | the file got Windows line endings: `git checkout -- start-all.sh` (`.gitattributes` keeps `*.sh` on LF) |
 | `git` says "dubious ownership" | `git config --global --add safe.directory E:/DEC-PROJECT-2026/a6-identity-threat-response` |
 
 ## Documentation
 
-- **[docs/CODE_GUIDE.md](docs/CODE_GUIDE.md)**: the detailed code guide - architecture, every file's purpose, outcome and dependencies, end-to-end call chains, the LangGraph graphs node by node, LangChain usage, the vector store, every configuration variable, data models, security design, tests, and how to extend the system.
-- **[data/README.md](data/README.md)**: what every data file is, the knowledge front matter and the JSON vector file format.
+- **[docs/CODE_GUIDE.md](docs/CODE_GUIDE.md)**: architecture, every file's purpose, outcome and dependencies, end-to-end call chains, the LangGraph graphs node by node, the three services and how they talk, every configuration variable, security design, tests, and how to extend the system.
+- Service READMEs: [ai/](ai/README.md), [backend/](backend/README.md), [frontend/](frontend/README.md); data files: [ai/data/README.md](ai/data/README.md); logs: [logs/README.md](logs/README.md).
 - Every source file starts with a header (Purpose, Outcome, Used by, Uses) and has line-level comments.
-- The design, measurements, security model and interview kit are in the guide *Project A6 - Identity Threat Detection and Response* and the companion book *Agentic AI Systems in Production*.

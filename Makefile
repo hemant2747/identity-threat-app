@@ -1,57 +1,107 @@
 # =============================================================================
 # Makefile - task shortcuts for bash / WSL / macOS / Linux (tasks.ps1 has the same targets for PowerShell)
-# Usage   : make setup | make env PROFILE=ollama-json | make ingest | make doctor | make demo | make run | make test
+#
+# Purpose : one short command per common job across the three services (ai/, backend/, frontend/).
+# Usage   : make start | stop | status | logs | smoke        run the whole stack (start-all.sh / stop-all.sh)
+#           make env PROFILE=ollama-json                     switch .env to a profile from env/ (keeps secrets)
+#           make setup                                       create ai/.venv, backend/.venv, frontend/node_modules
+#           make test                                        all tests: agent, backend, frontend (lint+types+build)
+#           make ingest | doctor | demo | eval | scale       agent-service tools (run inside ai/)
+#           make mongo-up | mongo-down | docker-up | docker-down
+# Note    : recipe lines must start with a TAB character.
 # =============================================================================
-# python executable to use (override: make test PY=python3.12)
-PY ?= python
+# system Python used to create the virtual environments and run env/apply.py
+PY ?= python3
 # default profile for "make env"
 PROFILE ?= offline
+# each service's own interpreter
+AI_PY := ai/.venv/bin/python
+BE_PY := backend/.venv/bin/python
 
-.PHONY: help setup env ingest doctor demo run test eval scale mongo-up mongo-down
+.PHONY: help start stop status logs smoke env setup test test-ai test-backend test-frontend ingest doctor demo eval scale mongo-up mongo-down docker-up docker-down
 
 # list the targets
 help:
-	@echo "make setup | env PROFILE=ollama-json | ingest | doctor | demo | run | test | eval | scale | mongo-up | mongo-down"
+	@sed -n '4,11p' Makefile
 
-# create .venv, install everything, create .env from the example if missing
-setup:
-	$(PY) -m venv .venv && . .venv/bin/activate && pip install -e ".[all]" && [ -f .env ] || cp .env.example .env
+# start agent, backend and frontend (logs appended to logs/*.log)
+start:
+	./start-all.sh
 
-# .env = .env.example followed by the profile (later values win)
+# stop all three
+stop:
+	./stop-all.sh
+
+# what is running
+status:
+	./start-all.sh --status
+
+# follow the three logs
+logs:
+	tail -n 20 -F logs/agent.log logs/backend.log logs/frontend.log
+
+# end-to-end check of the running stack (stdlib only)
+smoke:
+	$(PY) e2e/smoke.py
+
+# .env = .env.example + env/$(PROFILE).env, keeping AGENT_SERVICE_TOKEN, JWT_SECRET and API keys
 env:
-	cat .env.example env/$(PROFILE).env > .env && echo "Wrote .env from env/$(PROFILE).env; run 'make ingest' if embeddings changed"
+	$(PY) env/apply.py $(PROFILE)
+
+# create the virtual environments and install everything (start-all.sh does this on first run too)
+setup:
+	[ -f .env ] || cp .env.example .env
+	[ -x $(AI_PY) ] || $(PY) -m venv ai/.venv
+	$(AI_PY) -m pip install -e "ai[all]"
+	[ -x $(BE_PY) ] || $(PY) -m venv backend/.venv
+	$(BE_PY) -m pip install -e "backend[dev]"
+	cd frontend && npm ci
+
+# every test of every service
+test: test-ai test-backend test-frontend
+
+# agent service: offline tests (fake LLM, hash embeddings, JSON vectors, mongomock)
+test-ai:
+	cd ai && .venv/bin/python -m pytest -q
+
+# backend: auth, roles, forwarding, error mapping (fake agent in-process)
+test-backend:
+	cd backend && .venv/bin/python -m pytest -q
+
+# frontend: lint, type check, production build
+test-frontend:
+	cd frontend && npm run lint && npm run typecheck && npm run build
 
 # rebuild the knowledge vectors with the current embedding settings
 ingest:
-	$(PY) -m scripts.ingest_knowledge --force
+	cd ai && .venv/bin/python -m scripts.ingest_knowledge --force
 
 # check LLM, embeddings and vector store
 doctor:
-	$(PY) -m scripts.doctor
+	cd ai && .venv/bin/python -m scripts.doctor
 
-# end-to-end run in the terminal
+# end-to-end run of the agents in the terminal (no HTTP)
 demo:
-	$(PY) -m scripts.demo
+	cd ai && .venv/bin/python -m scripts.demo
 
-# API with auto-reload on http://localhost:8000/docs
-run:
-	$(PY) -m uvicorn app.main:app --reload --port 8000
-
-# offline test suite
-test:
-	$(PY) -m pytest -q
-
-# quality, false positives, gating, runbook retrieval
+# evaluation report (ai/data/eval/a6_report.json)
 eval:
-	$(PY) -m itdr.evaluate
+	cd ai && .venv/bin/python -m itdr.evaluate
 
-# timings and false positives at 200 / 500 / 2,000 users
+# detection latency at 200 / 500 / 2,000 users
 scale:
-	$(PY) -m scripts.a6_scale
+	cd ai && .venv/bin/python -m scripts.a6_scale
 
-# start / stop MongoDB with vector search
+# MongoDB with vector search (for VECTOR_BACKEND=mongo)
 mongo-up:
 	docker compose up -d mongo
 
 mongo-down:
 	docker compose down
+
+# the whole stack in containers (agent, backend, frontend)
+docker-up:
+	docker compose --profile app up -d --build
+
+docker-down:
+	docker compose --profile app down

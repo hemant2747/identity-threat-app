@@ -1,24 +1,34 @@
 # =============================================================================
-# .gitignore - files git must never commit
+# .gitignore - files git must never commit (one file for all three services)
 # =============================================================================
 
-# local configuration and secrets (.env holds API keys) - but keep the example
+# local configuration and secrets (.env holds API keys and the service token) - but keep the example
 .env
+.env.*
 !.env.example
+ai/.env
+backend/.env
 
-# runtime data (the knowledge vectors in data/vectors/knowledge.json ARE committed)
+# logs written by start-all.* (the folder and its README are committed)
+logs/*.log
+logs/*.log.1
+logs/.pids/
+
+# ---- ai/ runtime data (the knowledge vectors in ai/data/vectors/knowledge.json ARE committed)
 # audit log written by the agents
-data/audit/
+ai/data/audit/
 # evaluation reports
-data/eval/
+ai/data/eval/
 # LangGraph checkpoints when CHECKPOINTER=sqlite
-data/checkpoints.sqlite*
+ai/data/checkpoints.sqlite*
 # closed incidents remembered by the memory agent
-data/vectors/incident_memory.json
+ai/data/vectors/incident_memory.json
 # temp files from atomic JSON writes
-data/vectors/*.tmp
+ai/data/vectors/*.tmp
+# vectors built for other embedding models (VECTOR_DIR=data/vectors-ollama, -openai, -azure ...)
+ai/data/vectors-*/
 
-# python build and cache artefacts
+# ---- python build and cache artefacts (ai/.venv, backend/.venv)
 __pycache__/
 *.py[cod]
 .venv/
@@ -28,6 +38,15 @@ build/
 dist/
 .pytest_cache/
 .ruff_cache/
+
+# ---- frontend (Next.js)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/*.tsbuildinfo
+frontend/coverage/
+npm-debug.log*
 
 # editors / OS
 .vscode/

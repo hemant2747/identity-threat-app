@@ -1,0 +1,110 @@
+"""agent_api/main.py - the AI agent service (FastAPI app) that runs the LangGraph agents.
+
+Purpose
+    The ai/ folder is its own service. It owns everything AI: the detection and response graphs, the LLM,
+    the embeddings, the vector store, the checkpointer and the audit log. The backend (backend/) calls it
+    over HTTP; the frontend never does.
+
+        frontend (Next.js :3000) -> backend (FastAPI :8000, users + auth) -> agent service (FastAPI :8100)
+
+    Cross-cutting concerns live here: request ids (the backend passes its x-request-id, so one id can be
+    followed through logs/frontend.log, logs/backend.log and logs/agent.log), access logs, an error safety
+    net that never leaks stack traces, health/readiness probes and metrics.
+
+Outcome
+    `python -m agent_api` (see agent_api/__main__.py) serves on AGENT_HOST:AGENT_PORT (127.0.0.1:8100):
+        /docs        interactive API documentation
+        /v1/...      agent routes (agent_api/routes.py) - X-Service-Token required
+        /health      liveness: the process is up
+        /ready       readiness: knowledge base present and built with the current embeddings; active backends
+        /metrics     per-node latency percentiles and counters - X-Service-Token required
+
+Used by
+    agent_api/__main__.py (uvicorn), tests/test_agent_api.py, ai/Dockerfile.
+
+Uses
+    core/config.py, core/logs.py, core/telemetry.py, core/vectorstore (readiness), agent_api/routes.py,
+    agent_api/security.py.
+"""
+from __future__ import annotations  # postponed annotations
+
+import logging  # access and error logs
+import time  # request duration
+import uuid  # request ids
+
+from fastapi import Depends, FastAPI, Request  # app, dependencies, request object
+from fastapi.responses import JSONResponse  # explicit status codes
+
+from core.config import get_settings  # log level, backend description
+from core.logs import setup_logging  # one log format
+from core.telemetry import COUNTERS, incr, latency_summary, setup_tracing  # metrics and tracing
+from core.vectorstore import get_store  # readiness check of the knowledge collection
+
+from .security import require_service_token  # shared secret for /metrics
+
+log = logging.getLogger("api")  # logger "api"
+
+
+def create_app() -> FastAPI:
+    """Application factory: build and configure the agent service."""
+    s = get_settings()  # current configuration
+    setup_logging(s.log_level)  # same format as uvicorn's lines
+    setup_tracing()  # OpenTelemetry export if OTEL_ENDPOINT is set
+    app = FastAPI(title="A6 agent service", version="0.2.0",  # the application object
+                  description="LangGraph detection and response agents; called by the A6 backend only")
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        """Request id, timing, error safety net and access log for every request."""
+        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]  # the backend's id, or a new one
+        t0 = time.perf_counter()  # start timer
+        try:  # the route may raise
+            resp = await call_next(request)  # run the route
+        except Exception:  # never leak stack traces to callers
+            log.exception("unhandled error rid=%s", rid)  # full trace goes to logs/agent.log only
+            # generic error body with the request id
+            resp = JSONResponse({"error": "internal_error", "request_id": rid}, status_code=500)
+        resp.headers["x-request-id"] = rid  # echo the id back
+        incr(f"http.{resp.status_code}")  # count responses per status code
+        if request.url.path not in ("/health",):  # skip the probe the start script polls
+            # one access-log line per request
+            log.info("rid=%s %s %s %s %.1fms", rid, request.method, request.url.path, resp.status_code,
+                     (time.perf_counter() - t0) * 1000)
+        return resp  # response with the x-request-id header
+
+    from .routes import router  # imported here so importing agent_api.main does not build graphs twice
+
+    app.include_router(router)  # mount the /v1 routes
+
+    @app.get("/health", tags=["ops"])
+    def health() -> dict:
+        """Liveness probe: the process is running."""
+        return {"status": "ok", "service": "agent"}  # process is up
+
+    @app.get("/ready", tags=["ops"])
+    def ready() -> JSONResponse:
+        """Readiness probe: the knowledge base exists and matches the configured embeddings."""
+        checks: dict = {}  # results of each check
+        try:  # the store may be unreachable
+            kb = get_store("knowledge")  # JSON file or MongoDB collection
+            checks["knowledge_chunks"] = kb.count()  # number of chunks
+            checks["knowledge_fingerprint_ok"] = kb.stored_fingerprint in (None, kb.fingerprint)  # same embedding space?
+        except Exception as exc:  # backend unreachable or misconfigured
+            checks["knowledge"] = f"error: {exc}"  # report the error
+        # ready only with chunks and matching embeddings
+        ok = checks.get("knowledge_chunks", 0) > 0 and checks.get("knowledge_fingerprint_ok") is True
+        if not ok and "knowledge" not in checks:  # tell the operator how to fix it
+            checks["hint"] = "run: python -m scripts.ingest_knowledge --force   (inside ai/)"  # tell the operator how to fix it
+        # 503 tells the backend (and an orchestrator) not to send traffic
+        return JSONResponse({"ready": ok, "checks": checks, "config": s.describe()}, status_code=200 if ok else 503)
+
+    @app.get("/metrics", tags=["ops"], dependencies=[Depends(require_service_token)])
+    def metrics() -> dict:
+        """Latency percentiles per agent node and counters."""
+        return {"latency": latency_summary(), "counters": dict(COUNTERS)}  # latency per node + counters
+
+    log.info("agent service configured: %s", s.describe())  # active backends at start-up (never secrets)
+    return app  # configured app
+
+
+app = create_app()  # module-level app object ("agent_api.main:app")

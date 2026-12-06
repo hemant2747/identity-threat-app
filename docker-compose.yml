@@ -1,13 +1,18 @@
 # =============================================================================
-# docker-compose.yml - local infrastructure (optional)
+# docker-compose.yml - optional containers: MongoDB, Ollama, and the three A6 services
 #
-# Purpose : run MongoDB with vector search, and optionally Ollama and the API, in containers.
-#           Nothing here is needed for the offline or JSON-vector modes.
+# Purpose : nothing here is needed for local development (start-all.sh runs the services directly).
+#           Use it for MongoDB vector search, Ollama in a container, or the whole stack in containers.
 # Outcome :
-#   docker compose up -d mongo              MongoDB with $vectorSearch on localhost:27017
-#   docker compose --profile ollama up -d   also Ollama in a container (or use Ollama installed on Windows)
-#   docker compose --profile api up -d      the API itself on http://localhost:8000
-# Used by : tasks.ps1 mongo-up / mongo-down, Makefile, README (VECTOR_BACKEND=mongo section).
+#   docker compose up -d mongo               MongoDB with $vectorSearch on localhost:27017
+#   docker compose --profile ollama up -d    also Ollama in a container (or use Ollama installed on Windows)
+#   docker compose --profile app up -d --build
+#                                            agent (8100, internal only), backend (8000) and frontend (3000);
+#                                            open http://localhost:3000
+# Used by : Makefile / tasks.ps1 (mongo-up, mongo-down, docker-up, docker-down), README.
+# Notes   : the services read the same .env as a local run; compose overrides the addresses that differ
+#           inside the compose network (service names instead of 127.0.0.1). The agent service publishes
+#           no port: only the backend can reach it, as in the local setup.
 # =============================================================================
 services:
   mongo:
@@ -29,15 +34,34 @@ services:
     ports: ["11434:11434"]                 # OLLAMA_BASE_URL=http://localhost:11434
     volumes: [ollama:/root/.ollama]        # downloaded models survive container restarts
 
-  api:
-    build: .                               # builds the Dockerfile in this folder
-    profiles: ["api"]                      # only started with --profile api
-    ports: ["8000:8000"]
+  agent:
+    build: ./ai                            # ai/Dockerfile
+    profiles: ["app"]                      # only with --profile app
     env_file: [.env]                       # same configuration as running locally
     environment:
-      MONGO_URI: mongodb://mongo:27017/?directConnection=true      # inside the compose network, the host is "mongo"
-      OLLAMA_BASE_URL: http://host.docker.internal:11434           # Ollama running on the Windows host
-    depends_on: [mongo]
+      AGENT_HOST: 0.0.0.0                  # listen inside the compose network
+      MONGO_URI: mongodb://mongo:27017/?directConnection=true      # inside the network, the host is "mongo"
+      OLLAMA_BASE_URL: http://host.docker.internal:11434           # Ollama installed on the Windows/macOS host
+    extra_hosts: ["host.docker.internal:host-gateway"]             # same name on Linux hosts
+    expose: ["8100"]                       # reachable by the backend only - no published port
+
+  backend:
+    build: ./backend                       # backend/Dockerfile
+    profiles: ["app"]
+    env_file: [.env]
+    environment:
+      BACKEND_HOST: 0.0.0.0                # listen inside the network
+      AGENT_URL: http://agent:8100         # the agent service by its compose name
+    ports: ["8000:8000"]                   # API docs at http://localhost:8000/docs
+    depends_on: [agent]
+
+  frontend:
+    build: ./frontend                      # frontend/Dockerfile (standalone Next.js server)
+    profiles: ["app"]
+    environment:
+      BACKEND_URL: http://backend:8000     # where the /api proxy forwards
+    ports: ["3000:3000"]                   # open http://localhost:3000
+    depends_on: [backend]
 
 volumes:                                   # named volumes managed by Docker
   mongo-db:

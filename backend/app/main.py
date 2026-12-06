@@ -1,0 +1,134 @@
+"""app/main.py - the backend: the public API that the Next.js frontend calls.
+
+Purpose
+    The backend is the only service that faces users. It
+      * authenticates every request (dev JWT or Entra ID - app/auth.py) and checks roles;
+      * forwards the work to the AI agent service (app/agent_client.py) - it never runs the agents itself;
+      * gives every request an id, passes it to the agent, and logs one access line per request with the user;
+      * never leaks stack traces (generic 500 body with the request id);
+      * answers health/readiness probes, including whether the agent service is up and ready.
+
+        frontend (Next.js :3000) -> backend (this, :8000) -> agent service (ai/, :8100)
+
+Outcome
+    `python -m app` (app/__main__.py) serves on BACKEND_HOST:BACKEND_PORT (127.0.0.1:8000):
+        /docs              interactive API documentation
+        /a6/...            the ITDR routes (app/routes.py)
+        /health            liveness of the backend process
+        /ready             backend config + the agent's /ready (503 until the agent is ready)
+        /metrics           backend counters + the agent's latency/counters (authenticated)
+        /auth/dev-users    dev users for the sign-in page (ENV=local, AUTH_MODE=dev only)
+        /auth/dev-token    dev token for one of them (ENV=local, AUTH_MODE=dev only)
+        /auth/me           the caller as the backend sees it (id, roles, is_admin)
+
+Used by
+    app/__main__.py (uvicorn), tests/test_api.py, backend/Dockerfile.
+
+Uses
+    app/config.py, app/logs.py, app/auth.py, app/agent_client.py, app/routes.py, FastAPI.
+"""
+from __future__ import annotations  # postponed annotations
+
+import logging  # access and error logs
+import time  # request duration
+import uuid  # request ids
+from collections import Counter  # per-status counters
+from contextlib import asynccontextmanager  # startup/shutdown
+
+from fastapi import Depends, FastAPI, Request  # app, dependencies, request object
+from fastapi.middleware.cors import CORSMiddleware  # browser origins
+from fastapi.responses import JSONResponse  # explicit status codes
+
+from . import agent_client  # calls to the agent service
+from .auth import Principal, dev_users, get_principal, mint_dev_token  # authentication
+from .config import get_settings  # settings
+from .logs import setup_logging  # log format
+
+log = logging.getLogger("api")  # logger "api"
+COUNTERS: Counter = Counter()  # http.<status> counts for /metrics
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start-up and shutdown hooks."""
+    s = get_settings()  # settings
+    log.info("backend configured: %s", s.describe())  # where requests go (never secrets)
+    if not s.agent_service_token:  # works only if the agent also has no token (ENV=local)
+        # visible in logs/backend.log
+        log.warning("AGENT_SERVICE_TOKEN is empty - set the same value for backend and agent in .env")
+    yield  # the app runs here
+    await agent_client.close()  # release pooled connections
+
+
+def create_app() -> FastAPI:
+    """Application factory: build and configure the backend."""
+    s = get_settings()  # current configuration
+    setup_logging(s.log_level)  # same format as uvicorn's lines
+    # the application object
+    app = FastAPI(title="A6 backend - Identity Threat Detection and Response", version="0.2.0", lifespan=lifespan,
+                  description="Public API: authentication, roles, and the gateway to the A6 agent service")
+    # browsers may call the API directly from these origins (the Next.js frontend normally proxies via /api)
+    app.add_middleware(CORSMiddleware, allow_origins=s.cors_list, allow_credentials=False,
+                       allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "x-request-id"])
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        """Request id, timing, error safety net and access log for every request."""
+        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]  # the frontend's id, or a new one
+        request.state.rid, request.state.user = rid, "-"  # routes read the id; set the user when authenticated
+        t0 = time.perf_counter()  # start timer
+        try:  # the route may raise
+            resp = await call_next(request)  # run the route
+        except Exception:  # never leak stack traces
+            log.exception("unhandled error rid=%s", rid)  # full trace in logs/backend.log only
+            resp = JSONResponse({"error": "internal_error", "request_id": rid}, status_code=500)  # generic body
+        resp.headers["x-request-id"] = rid  # lets a client quote the id
+        COUNTERS[f"http.{resp.status_code}"] += 1  # count per status
+        if request.url.path != "/health":  # skip the probe the start script polls
+            # one access-log line per request, with the authenticated user
+            log.info("rid=%s user=%s %s %s %s %.1fms", rid, request.state.user, request.method, request.url.path,
+                     resp.status_code, (time.perf_counter() - t0) * 1000)
+        return resp  # response with the x-request-id header
+
+    from .routes import router  # the /a6 routes
+
+    app.include_router(router)  # mount them
+
+    @app.get("/health", tags=["ops"])
+    def health() -> dict:
+        """Liveness probe: the backend process is running."""
+        return {"status": "ok", "service": "backend"}  # process is up
+
+    @app.get("/ready", tags=["ops"])
+    async def ready() -> JSONResponse:
+        """Readiness: the agent service answers /ready with 200 (knowledge base built, embeddings match)."""
+        code, agent = await agent_client.probe("/ready")  # the agent's own readiness
+        ok = code == 200  # ready only if the agent is
+        body = {"ready": ok, "backend": s.describe(), "agent": agent, "agent_status": code}  # both views
+        return JSONResponse(body, status_code=200 if ok else 503)  # 503 until the agent is ready
+
+    @app.get("/metrics", tags=["ops"])
+    async def metrics(request: Request, p: Principal = Depends(get_principal)) -> dict:
+        """Backend counters and the agent's latency percentiles (requires a valid token)."""
+        agent = await agent_client.call("GET", "/metrics", request.state.rid)  # agent latency + counters
+        return {"backend": {"counters": dict(COUNTERS)}, "agent": agent}  # both services
+
+    @app.get("/auth/dev-users", tags=["auth"])
+    def list_dev_users() -> dict:
+        """Dev users for the sign-in page (ENV=local and AUTH_MODE=dev only)."""
+        return {"users": dev_users()}  # id, title, roles - no secrets
+
+    @app.post("/auth/dev-token", tags=["auth"])
+    def dev_token(user: str) -> dict:
+        """Dev token for a user in data/users.json (ENV=local and AUTH_MODE=dev only)."""
+        return {"access_token": mint_dev_token(user), "token_type": "bearer"}  # token for the Authorization header
+
+    @app.get("/auth/me", tags=["auth"])
+    def me(p: Principal = Depends(get_principal)) -> dict:
+        """The caller as the backend sees it (the frontend shows the name and hides admin buttons for others)."""
+        return {**p.model_dump(), "is_admin": p.is_admin}  # id, tenant, groups, roles, is_admin
+
+    return app  # configured app
+
+
+app = create_app()  # module-level app object ("app.main:app")
