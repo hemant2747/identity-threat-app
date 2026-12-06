@@ -1,6 +1,7 @@
 # logs/
 
-One log file per service, written by `start-all.sh` / `start-all.ps1`. Files are **appended**: each start adds a
+One log file per service, written by `start-all.sh` / `start-all.ps1`. The folder is generated and not in git:
+delete it whenever the stack is stopped and the next start (or stop) recreates it. Files are **appended**: each start adds a
 line like `===== 2026-12-06 11:02:10 agent starting (start-all.sh) =====` and `stop-all.*` adds a `stopped` line, so
 earlier runs stay readable. When a file grows past `LOG_MAX_MB` (default 20) it is moved to `<name>.log.1` at the
 next start.
@@ -28,4 +29,4 @@ Get-Content logs\agent.log, logs\backend.log -Wait -Tail 20     # PowerShell
 grep rid=7f3a9c01d2e4 logs/*.log                                # one request across all services
 ```
 
-The `*.log` files and `.pids/` are git-ignored; only this README is committed.
+The whole `logs/` folder is git-ignored; this description lives in `docs/LOGS.md`.

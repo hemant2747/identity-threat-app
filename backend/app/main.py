@@ -40,6 +40,7 @@ from fastapi.middleware.cors import CORSMiddleware  # browser origins
 from fastapi.responses import JSONResponse  # explicit status codes
 
 from . import agent_client  # calls to the agent service
+from .bootstrap import ensure_data  # backend/data/ from backend/seed/
 from .auth import Principal, dev_users, get_principal, mint_dev_token  # authentication
 from .config import get_settings  # settings
 from .logs import setup_logging  # log format
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
     """Application factory: build and configure the backend."""
     s = get_settings()  # current configuration
     setup_logging(s.log_level)  # same format as uvicorn's lines
+    ensure_data()  # recreate backend/data/ (test users, README) if it was deleted
     # the application object
     app = FastAPI(title="A6 backend - Identity Threat Detection and Response", version="0.2.0", lifespan=lifespan,
                   description="Public API: authentication, roles, and the gateway to the A6 agent service")

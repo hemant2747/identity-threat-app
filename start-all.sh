@@ -33,7 +33,8 @@
 # Settings : .env at the repo root (FRONTEND_PORT, BACKEND_PORT, AGENT_PORT, ... see .env.example).
 #            Variables already set in your shell win over .env (same rule as the Python services).
 # Files    : logs/*.log (appended), logs/.pids/*.pid (process ids for stop-all.sh), ai/.venv, backend/.venv,
-#            frontend/node_modules.
+#            frontend/node_modules. logs/, ai/data/ and backend/data/ are generated: delete any of them and the next
+#            start recreates it (ai/data/ from ai/seed/ with the knowledge vectors rebuilt, backend/data/ from backend/seed/).
 # =============================================================================
 set -uo pipefail   # unset variables are errors; a failing command in a pipe fails the pipe
 
@@ -41,7 +42,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # repository root (folder
 cd "$ROOT" || exit 1
 LOG_DIR="$ROOT/logs"                                    # one log file per service
 PID_DIR="$LOG_DIR/.pids"                                # pid files read by stop-all.sh
-mkdir -p "$LOG_DIR" "$PID_DIR"
+mkdir -p "$LOG_DIR" "$PID_DIR"                          # (re)created on every start - safe to delete when stopped
 
 # ----------------------------------------------------------------------------- output helpers
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; N=$'\e[0m'; else B=""; G=""; R=""; Y=""; N=""; fi

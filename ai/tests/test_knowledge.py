@@ -77,7 +77,7 @@ def test_knowledge_agents_fail_open(monkeypatch):
 def test_same_agents_on_the_mongodb_backend(monkeypatch):
     """Flip VECTOR_BACKEND=mongo (mongomock here, Atlas Local in docker-compose): same ingest, same answers."""
     from core import reset_all  # cache reset helper
-    from scripts.ingest_knowledge import ingest  # knowledge ingestion
+    from core.bootstrap import ingest  # knowledge ingestion
 
     out = run_detection()  # detect
     aitm = Incident.model_validate(next(i for i in out["incidents"] if "AiTM" in i["hypothesis"]))  # the AiTM incident

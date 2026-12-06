@@ -16,6 +16,7 @@ Covers
     core/vectorstore/base.py, json_store.py, mongo_store.py.
 """
 import json  # inspect files written by the stores
+import shutil  # delete a data dir like the user would
 
 import pytest  # fixtures, parametrize, raises
 
@@ -163,3 +164,77 @@ def test_model_factory_builds_every_provider(monkeypatch, env, expected):
         monkeypatch.setenv("LLM_PROVIDER", "fake")  # back to offline for the following tests
         monkeypatch.setenv("LLM_API_KEY", "")  # no key
         reset_all()  # rebuild settings and models
+
+
+def _private_data_dir(monkeypatch, tmp_path):
+    """Point DATA_DIR / VECTOR_DIR at an empty temp folder for one test (caches reset)."""
+    from core import reset_all  # settings, stores, models
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))  # a data dir that does not exist yet
+    monkeypatch.setenv("VECTOR_DIR", str(tmp_path / "data" / "vectors"))  # vectors inside it, like the default
+    reset_all()  # re-read the env, forget cached stores
+    return tmp_path / "data"  # the folder the test may delete
+
+
+def test_deleted_data_dir_is_rebuilt_from_seed(monkeypatch, tmp_path):  # delete ai/data -> next start recreates it
+    from core import reset_all  # caches
+    from core.bootstrap import SEED, ensure_ready, needs_ingest  # bootstrap under test
+    from core.vectorstore import get_store  # to count chunks
+
+    data = _private_data_dir(monkeypatch, tmp_path)  # empty, like after "rm -rf ai/data"
+    try:
+        first = ensure_ready()  # what start-up runs
+        seed_files = {p.relative_to(SEED).as_posix() for p in SEED.rglob("*") if p.is_file()}  # README + knowledge
+        assert {n.removeprefix("restored ") for n in first["seeded"]} == seed_files  # every seed file copied
+        assert (data / "knowledge").is_dir() and (data / "README.md").exists()  # the folder has its data again
+        assert first["ingest"]["chunks"] > 0 and get_store("knowledge").count() == first["ingest"]["chunks"]  # vectors built
+        assert ensure_ready()["ingest"] == "skipped" and needs_ingest() is None  # second start: nothing to do
+
+        shutil.rmtree(data)  # the user deletes ai/data while nothing runs
+        reset_all()  # a new process
+        again = ensure_ready()  # next start
+        assert len(again["seeded"]) == len(seed_files) and again["ingest"] != "skipped"  # restored and rebuilt
+        assert (data / "vectors" / "knowledge.json").exists()  # JSON vector file is back
+    finally:
+        reset_all()  # the next test rebuilds its caches from the restored env
+
+
+def test_seed_sync_keeps_edits_and_applies_updates(monkeypatch, tmp_path):  # never overwrite the user's edits
+    import core.bootstrap as B  # module under test (SEED is patched)
+    from core import reset_all  # caches
+
+    data = _private_data_dir(monkeypatch, tmp_path)  # empty data dir
+    seed = tmp_path / "seed"  # a small seed instead of ai/seed
+    (seed / "knowledge").mkdir(parents=True)  # same layout
+    (seed / "knowledge" / "a.md").write_text("A v1")  # will be edited by the "user"
+    (seed / "knowledge" / "b.md").write_text("B v1")  # will be updated by a "git pull"
+    monkeypatch.setattr(B, "SEED", seed)  # use the small seed
+    try:
+        assert sorted(B.ensure_data()) == ["restored knowledge/a.md", "restored knowledge/b.md"]  # first copy
+        (data / "knowledge" / "a.md").write_text("A edited by me")  # the user changes a runbook
+        (seed / "knowledge" / "a.md").write_text("A v2")  # upstream changes both files
+        (seed / "knowledge" / "b.md").write_text("B v2")
+        notes = B.ensure_data()  # next start
+        assert notes == ["updated knowledge/b.md from the seed"]  # only the untouched file is updated
+        assert (data / "knowledge" / "a.md").read_text() == "A edited by me"  # the edit is kept
+        assert (data / "knowledge" / "b.md").read_text() == "B v2"  # the new seed version arrived
+        (data / "knowledge" / "b.md").unlink()  # one file deleted
+        assert B.ensure_data() == ["restored knowledge/b.md"]  # only that one comes back
+    finally:
+        reset_all()  # caches
+
+
+def test_knowledge_change_triggers_rebuild(monkeypatch, tmp_path):  # a new runbook is picked up at the next start
+    from core import reset_all  # caches
+    from core.bootstrap import ensure_ready, needs_ingest  # bootstrap under test
+
+    data = _private_data_dir(monkeypatch, tmp_path)  # empty data dir
+    try:
+        before = ensure_ready()["ingest"]["chunks"]  # first build
+        (data / "knowledge" / "rb-my-runbook.md").write_text(  # the user adds a runbook
+            "---\nid: rb-my-runbook\ntitle: My runbook\ntype: runbook\n---\n# Contain\nDisable the account.\n")
+        assert needs_ingest() == "knowledge files changed since the last build"  # detected
+        after = ensure_ready()["ingest"]["chunks"]  # rebuilt at the next start
+        assert after > before  # the new chunks are in the vector store
+    finally:
+        reset_all()  # caches

@@ -1,6 +1,7 @@
 # =============================================================================
 # backend/Dockerfile - container image of the backend (public API gateway)
-# Purpose : package the backend (package "app" + dev users) - small image, no AI libraries.
+# Purpose : package the backend (package "app" + the seed test users) - small image, no AI libraries.
+#           data/ is created from seed/ when the app starts (app/bootstrap.py).
 # Outcome : docker build -t a6-backend backend/
 #           docker run -p 8000:8000 --env-file .env -e BACKEND_HOST=0.0.0.0 -e AGENT_URL=http://agent:8100 a6-backend
 # Used by : docker-compose.yml (service "backend", profile "app").
@@ -13,8 +14,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY pyproject.toml ./
 COPY app app
 RUN pip install --no-cache-dir .
-# dev users for AUTH_MODE=dev (ENV=local only)
-COPY data data
+# seed test users for AUTH_MODE=dev (ENV=local only); copied to data/ at start
+COPY seed seed
 # never run as root
 RUN useradd --create-home appuser && chown -R appuser /app
 USER appuser

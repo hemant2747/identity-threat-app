@@ -9,7 +9,8 @@ Purpose
     shared .env (for example LLM_PROVIDER=ollama) never leaks into the tests, and nothing is written under data/.
 
 Outcome
-    A temporary DATA_DIR with a copy of data/knowledge, a freshly ingested knowledge collection (JSON),
+    A temporary DATA_DIR seeded from ai/seed/ exactly the way a deleted ai/data/ is recreated
+    (core/bootstrap.py: ensure_data), a freshly ingested knowledge collection (JSON),
     a known service token (tests/test_agent_api.py sends it) and clean caches. The temp directory is deleted
     after the session.
 
@@ -28,7 +29,6 @@ import pytest  # fixtures
 
 ROOT = Path(__file__).resolve().parent.parent  # the ai/ service folder
 DATA = Path(tempfile.mkdtemp(prefix="a6-test-data-"))  # throw-away data dir for this test session
-shutil.copytree(ROOT / "data" / "knowledge", DATA / "knowledge")  # the markdown knowledge base
 os.environ.update({  # real env vars win over .env, so this pins the offline profile
     "ENV": "local", "LLM_PROVIDER": "fake", "LLM_API_KEY": "", "EMBEDDING_PROVIDER": "hash", "EMBEDDING_DIM": "384",
     "VECTOR_BACKEND": "json", "CHECKPOINTER": "memory", "AUDIT_BACKEND": "file",
@@ -42,8 +42,9 @@ def offline_env():
     from core import reset_all  # cache reset helper
 
     reset_all()  # drop anything cached before the env vars were set
-    from scripts.ingest_knowledge import ingest  # knowledge ingestion
+    from core.bootstrap import ensure_data, ingest  # seed the temp data dir, then build the vectors
 
+    ensure_data()  # copy ai/seed/ into the temp DATA_DIR (README, knowledge/*.md)
     ingest(force=True)  # build DATA/vectors/knowledge.json with hash embeddings
     yield DATA  # tests run here
     shutil.rmtree(DATA, ignore_errors=True)  # clean up the temp directory

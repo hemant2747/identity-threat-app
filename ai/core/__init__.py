@@ -4,7 +4,8 @@ Purpose
     Holds everything that is not specific to identity security: configuration (config.py), the chat-model
     factory (llm.py), embeddings (embeddings.py), vector stores (vectorstore/), the audit log (audit.py),
     LangGraph checkpointers (checkpoint.py), guardrails (guardrails.py), telemetry (telemetry.py),
-    markdown chunking (chunking.py) and text helpers (text.py).
+    markdown chunking (chunking.py), text helpers (text.py), log format (logs.py) and the data/ bootstrap
+    (bootstrap.py: recreates ai/data/ from ai/seed/ and keeps the knowledge vectors current).
 
 Outcome
     reset_all() clears every cached singleton so new environment variables take effect without

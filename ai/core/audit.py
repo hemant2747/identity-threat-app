@@ -101,6 +101,7 @@ class AuditLog:
             if self.coll is not None:  # MongoDB backend
                 self.coll.insert_one(dict(entry))  # copy: insert_one adds an _id field to the dict it gets
             else:
+                self.path.parent.mkdir(parents=True, exist_ok=True)  # data/audit/ may have been deleted while running
                 with open(self.path, "a", encoding="utf-8") as fh:  # append-only file
                     fh.write(canonical(entry) + "\n")  # one JSON line per entry
             return entry  # the stored entry (with its hash)

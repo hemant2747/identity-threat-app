@@ -48,9 +48,16 @@ log = logging.getLogger("api")  # logger "api"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Start-up: open the checkpointer and compile the response graph once, before the first request."""
+    """Start-up: recreate ai/data/ if needed, then open the checkpointer and compile the response graph once."""
+    from core.bootstrap import ensure_ready  # seed data/ + knowledge vectors
     from itdr.graph import response_graph  # imported here: building it touches the configured checkpointer
 
+    try:  # a failure here (e.g. Ollama down while rebuilding vectors) is logged; /ready then reports it
+        ready = ensure_ready()  # data/ from ai/seed/ if deleted; vectors rebuilt if missing or outdated
+        log.info("data ready: %d file(s) restored, knowledge %s", len(ready["seeded"]),
+                 "up to date" if ready["ingest"] == "skipped" else "rebuilt")  # visible in logs/agent.log
+    except Exception:  # keep serving; readiness tells the backend we are not ready
+        log.exception("could not prepare ai/data at start-up")  # full trace in logs/agent.log
     try:  # a broken checkpointer must not stop the service; the first response will report the error
         response_graph()  # one SQLite connection + table setup, in this thread, before any parallel response
         log.info("response graph ready (checkpointer: %s)", get_settings().checkpointer)  # visible in logs/agent.log

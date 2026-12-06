@@ -10,7 +10,7 @@ Paths in this folder's code comments (`core/...`, `itdr/...`) are relative to `a
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e ".[all]"   # Windows: .venv\Scripts\pip
-.venv/bin/python -m scripts.ingest_knowledge --if-needed      # vectors for the configured embedding model
+.venv/bin/python -m scripts.ingest_knowledge --if-needed      # data/ from seed/ + vectors for the embedding model
 .venv/bin/python -m agent_api                                  # serve on AGENT_HOST:AGENT_PORT (add --reload while coding)
 ```
 
@@ -34,12 +34,14 @@ Interactive docs: http://127.0.0.1:8100/docs.
 ```text
 agent_api/   HTTP layer: main.py (app, middleware, probes), routes.py (/v1), registry.py (incident index,
              background pool, atomic decisions), security.py (service token), __main__.py (start command)
-core/        config.py (settings), llm.py, embeddings.py, vectorstore/ (json_store, mongo_store, retriever),
+core/        config.py (settings), bootstrap.py (data/ from seed/ + vector rebuild), llm.py, embeddings.py,
+             vectorstore/ (json_store, mongo_store, retriever),
              checkpoint.py, audit.py, guardrails.py, chunking.py, text.py, telemetry.py, logs.py
 itdr/        generator, normalize, detectors, identity_graph, correlation, knowledge, response, graph, evaluate
 scripts/     ingest_knowledge (--force / --if-needed), doctor, demo, a6_scale
-data/        knowledge/*.md, vectors/knowledge.json (committed, hash embeddings), runtime files (git-ignored)
-tests/       34 offline tests (conftest pins a fake LLM, hash embeddings, JSON vectors, a temp data dir)
+seed/        committed knowledge base (knowledge/*.md) + the data README, copied into data/ at start
+data/        generated (safe to delete): knowledge copy, vectors*/, audit, eval, checkpoints - core/bootstrap.py
+tests/       37 offline tests (conftest pins a fake LLM, hash embeddings, JSON vectors, a temp data dir)
 ```
 
 ## Tools

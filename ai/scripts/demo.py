@@ -37,6 +37,9 @@ def wrap(text: str, indent: str = "      ") -> str:
 
 
 def main() -> None:  # entry point
+    from core.bootstrap import ensure_ready  # recreate data/ + vectors if they were deleted
+
+    ensure_ready()  # the playbook agent reads the knowledge collection
     ap = argparse.ArgumentParser()  # command-line parser
     ap.add_argument("--attacks", default="true", choices=["true", "false", "evasive", "both"])  # which data to generate
     ap.add_argument("--decision", default="approve", choices=["approve", "reject"])  # what the "admin" decides

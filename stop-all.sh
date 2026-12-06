@@ -16,6 +16,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # repository root
 LOG_DIR="$ROOT/logs"                                    # logs and pid files
 PID_DIR="$LOG_DIR/.pids"
+mkdir -p "$PID_DIR"                                     # logs/ may have been deleted: recreate it
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;; *) WINDOWS=0 ;; esac
 
 SERVICES=("$@")

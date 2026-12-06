@@ -9,24 +9,13 @@
 ai/.env
 backend/.env
 
-# logs written by start-all.* (the folder and its README are committed)
-logs/*.log
-logs/*.log.1
-logs/.pids/
-
-# ---- ai/ runtime data (the knowledge vectors in ai/data/vectors/knowledge.json ARE committed)
-# audit log written by the agents
-ai/data/audit/
-# evaluation reports
-ai/data/eval/
-# LangGraph checkpoints when CHECKPOINTER=sqlite
-ai/data/checkpoints.sqlite*
-# closed incidents remembered by the memory agent
-ai/data/vectors/incident_memory.json
-# temp files from atomic JSON writes
-ai/data/vectors/*.tmp
-# vectors built for other embedding models (VECTOR_DIR=data/vectors-ollama, -openai, -azure ...)
-ai/data/vectors-*/
+# ---- generated folders: safe to delete, recreated automatically on the next start
+# logs/          start-all.* / stop-all.* create it; one appended log per service (docs/LOGS.md)
+# ai/data/       recreated from ai/seed/ (knowledge markdown) + vectors rebuilt (ai/core/bootstrap.py)
+# backend/data/  recreated from backend/seed/ (test users) (backend/app/bootstrap.py)
+logs/
+ai/data/
+backend/data/
 
 # ---- python build and cache artefacts (ai/.venv, backend/.venv)
 __pycache__/

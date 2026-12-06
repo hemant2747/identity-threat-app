@@ -14,6 +14,7 @@ param([Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]]$S
 $LogDir = Join-Path $PSScriptRoot "logs"
 $PidDir = Join-Path $LogDir ".pids"
 $Utf8 = New-Object System.Text.UTF8Encoding $false
+New-Item -ItemType Directory -Force -Path $PidDir | Out-Null      # logs\ may have been deleted: recreate it
 if (-not $Services -or $Services.Count -eq 0) { $Services = @("frontend", "backend", "agent") }
 
 foreach ($s in $Services) {

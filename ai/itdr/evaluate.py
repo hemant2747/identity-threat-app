@@ -149,4 +149,7 @@ def evaluate() -> dict:
 
 
 if __name__ == "__main__":  # python -m itdr.evaluate
+    from core.bootstrap import ensure_ready  # recreate data/ + vectors if they were deleted
+
+    ensure_ready()  # the evaluation reads the knowledge collection
     print(json.dumps(evaluate(), indent=2, default=str))  # pretty-print the report

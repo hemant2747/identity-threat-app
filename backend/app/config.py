@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-local-only-32-bytes-minimum!!"  # signing key for dev tokens only
     entra_tenant_id: str = ""  # Entra tenant GUID (auth_mode=entra)
     entra_audience: str = ""  # expected "aud" claim of Entra tokens (your API's app ID URI)
-    users_file: Path = ROOT / "data" / "users.json"  # dev users (AUTH_MODE=dev): frank, hemant (Admin), erin
+    users_file: Path = ROOT / "data" / "users.json"  # dev users (AUTH_MODE=dev); recreated from seed/ (app/bootstrap.py)
     group_map_file: Path = ROOT / "data" / "group_map.json"  # optional Entra group GUID -> name mapping
 
     @field_validator("users_file", "group_map_file")  # after the value is read

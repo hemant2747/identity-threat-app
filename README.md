@@ -18,8 +18,8 @@ The repository holds three services, each in its own folder:
 
 | Folder | What it is | Language | Tests |
 |---|---|---|---|
-| [`ai/`](ai/README.md) | the agents: detection and response graphs, LLM and embedding factories, JSON / MongoDB vector store, knowledge base | Python 3.10+ | 34 (offline) |
-| [`backend/`](backend/README.md) | the public API: dev or Entra ID tokens, Admin role checks, forwards to the agent service | Python 3.10+ | 8 (fake agent) |
+| [`ai/`](ai/README.md) | the agents: detection and response graphs, LLM and embedding factories, JSON / MongoDB vector store, knowledge base | Python 3.10+ | 37 (offline) |
+| [`backend/`](backend/README.md) | the public API: dev or Entra ID tokens, Admin role checks, forwards to the agent service | Python 3.10+ | 9 (fake agent) |
 | [`frontend/`](frontend/README.md) | the console: incidents, evidence chain, approvals, knowledge search, system status | TypeScript, Next.js 16, React 19 | lint, types, build |
 
 Everything that matters is switchable from the one `.env` at the repository root:
@@ -67,10 +67,22 @@ PowerShell has the same switches: `.\start-all.ps1 -Follow`, `-Status`, `-Prod`,
 
 ## Logs
 
-Each service appends to its own file in [`logs/`](logs/README.md); every start adds a `===== ... starting =====` line, every stop a `stopped` line.
+Each service appends to its own file in `logs/` ([docs/LOGS.md](docs/LOGS.md)); every start adds a `===== ... starting =====` line, every stop a `stopped` line.
 
 | File | Contents |
-|---|---|
+|## Generated folders (safe to delete)
+
+`logs/`, `ai/data/` and `backend/data/` are not in git and rebuild themselves: delete any of them (best with the stack stopped) and the next `./start-all.sh` recreates it.
+
+| Folder | Recreated by | With |
+|---|---|---|
+| `logs/` | `start-all.*`, `stop-all.*` | an empty folder; each service appends to its log from then on |
+| `ai/data/` | `ai/core/bootstrap.py` (start-all, agent start-up, demo, evaluate) | `README.md` and `knowledge/*.md` from `ai/seed/`, then the knowledge vectors rebuilt with the embedding model in use |
+| `backend/data/` | `backend/app/bootstrap.py` (backend start-up, and before every test-user lookup) | `users.json` and `README.md` from `backend/seed/` - even while the backend is running |
+
+Edits are kept: a seed file you changed in `data/` is never overwritten, and a runbook you add to `ai/data/knowledge/` is indexed at the next start. Runtime state does not come back: deleting `ai/data/` also drops pending approvals (`checkpoints.sqlite`), the audit chain and the memory of past incidents.
+
+---|---|
 | `logs/agent.log` | knowledge ingestion, one line per request, agent and LLM errors with stack traces |
 | `logs/backend.log` | one line per request **with the signed-in user**, agent-call failures |
 | `logs/frontend.log` | Next.js start, page requests, one line per `/api` call, server errors, browser console errors (dev) |
@@ -97,7 +109,7 @@ python env/apply.py ollama-json        # or: make env PROFILE=ollama-json  /  .\
 
 | Profile | Chat model | Embeddings | Vectors |
 |---|---|---|---|
-| `offline` | fake (deterministic) | hash | `ai/data/vectors/` (committed) |
+| `offline` | fake (deterministic) | hash | `ai/data/vectors/` |
 | `ollama-json` | Ollama `qwen3:8b` | Ollama `nomic-embed-text` (768) | `ai/data/vectors-ollama/` |
 | `ollama-mongo` | Ollama `qwen3:8b` | Ollama `nomic-embed-text` (768) | MongoDB `$vectorSearch` |
 | `openai` | OpenAI `gpt-4.1-mini` (API key) | `text-embedding-3-small` (1536) | `ai/data/vectors-openai/` |
@@ -117,7 +129,7 @@ A missing key fails at start-up with a clear message, not at the first request. 
 
 ## Switching the vector store
 
-- **JSON files (default)**: `ai/data/vectors/knowledge.json` holds the knowledge base built with the offline hash embeddings - a manifest (embedding fingerprint, dimensions, count) and one record per line. It is committed, so a fresh clone works immediately. Other embedding models write to their own folder (`VECTOR_DIR`), so switching profiles never overwrites it.
+- **JSON files (default)**: `<VECTOR_DIR>/knowledge.json` (for example `ai/data/vectors-ollama/knowledge.json`) holds the knowledge base - a manifest (embedding fingerprint, dimensions, count) and one record per line. It is built automatically from `ai/data/knowledge/*.md` at start. Each embedding model writes to its own folder (`VECTOR_DIR`), so switching profiles does not throw away another model's vectors.
 - **MongoDB**: `docker compose up -d mongo`, then `python env/apply.py ollama-mongo` and `./start-all.sh`. `MONGO_VECTOR_MODE=atlas` uses `$vectorSearch` with filter fields; `client` works on any MongoDB. MongoDB Atlas works the same with your connection string in `MONGO_URI`.
 - **Changing embeddings**: every collection records the embedding fingerprint (`provider:model:dim`) it was built with and refuses to search with another. `start-all.*` rebuild it automatically (`ingest_knowledge --if-needed`); by hand: `cd ai && .venv/bin/python -m scripts.ingest_knowledge --force`.
 
@@ -181,9 +193,9 @@ Interactive docs: http://127.0.0.1:8000/docs (backend) and http://127.0.0.1:8100
 
 ```bash
 make test                         # or .\tasks.ps1 test - every service
-cd ai && .venv/bin/python -m pytest -q        # 34 tests: detection, interrupt/resume, restart durability, injection,
-                                              #   both vector backends, every LLM switch, the agent HTTP API
-cd backend && .venv/bin/python -m pytest -q   # 8 tests: auth, roles, approver from token, error mapping, request ids
+cd ai && .venv/bin/python -m pytest -q        # 37 tests: detection, interrupt/resume, restart durability, injection,
+                                              #   both vector backends, every LLM switch, the agent HTTP API, data/ rebuild
+cd backend && .venv/bin/python -m pytest -q   # 9 tests: auth, roles, approver from token, error mapping, request ids, data/ rebuild
 cd frontend && npm run lint && npm run typecheck && npm run build
 python e2e/smoke.py               # the whole running stack, through the frontend
 cd ai && .venv/bin/python -m itdr.evaluate    # incident F1, false positives per day, evasive variants, gating, hit@k
@@ -198,18 +210,19 @@ Offline results on the synthetic tenant: 4/4 attack chains (incident F1 1.0), 0 
 env/                    profiles + apply.py (switch .env, keep secrets)
 start-all.sh/.ps1       start agent -> backend -> frontend, logs appended to logs/
 stop-all.sh/.ps1        stop them
-logs/                   agent.log, backend.log, frontend.log (+ README)
+logs/                   generated: agent.log, backend.log, frontend.log (docs/LOGS.md); safe to delete
 e2e/smoke.py            end-to-end check through the frontend
 ai/                     AI agent service (Python)        -> ai/README.md
   agent_api/              FastAPI app: /v1 routes, background response pool, service-token check
   core/                   config, LLM + embedding factories, vector stores, guardrails, audit, checkpoints, logs
   itdr/                   the A6 agents: generator, detectors, correlation, knowledge, response, graphs, evaluate
   scripts/                ingest_knowledge, doctor, demo, a6_scale
-  data/                   knowledge markdown, committed JSON vectors          -> ai/data/README.md
+  seed/                   committed knowledge base (copied into data/ at start) -> ai/seed/README.md
+  data/                   generated: knowledge copy, JSON vectors, audit, checkpoints (safe to delete)
   tests/                  offline test suite
 backend/                API gateway (Python)             -> backend/README.md
   app/                    FastAPI app, auth, routes, agent client, config, logs
-  data/users.json         local test users
+  seed/users.json         local test users (copied to data/ at start; data/ is safe to delete)
   tests/                  tests with a fake agent
 frontend/               Next.js console (TypeScript)     -> frontend/README.md
   app/                    routes: /, /incidents/[id], /knowledge, /system, /login, /api/[...path] proxy
@@ -221,7 +234,7 @@ docker-compose.yml      MongoDB, Ollama, and the three services in containers (-
 
 ## Adding knowledge
 
-Drop a markdown file in `ai/data/knowledge/` with front matter (`id`, `title`, `type: runbook | technique | policy`, `techniques`, `signals`), then restart with `./start-all.sh` after `cd ai && .venv/bin/python -m scripts.ingest_knowledge --force`, and commit the updated `ai/data/vectors/knowledge.json` if you use the offline profile.
+Drop a markdown file in `ai/data/knowledge/` (your machine only) or `ai/seed/knowledge/` (shipped with the repo) with front matter (`id`, `title`, `type: runbook | technique | policy`, `techniques`, `signals`), then restart with `./start-all.sh`: the knowledge vectors are rebuilt because the files changed.
 
 ## Troubleshooting
 
@@ -241,5 +254,5 @@ Drop a markdown file in `ai/data/knowledge/` with front matter (`id`, `title`, `
 ## Documentation
 
 - **[docs/CODE_GUIDE.md](docs/CODE_GUIDE.md)**: architecture, every file's purpose, outcome and dependencies, end-to-end call chains, the LangGraph graphs node by node, the three services and how they talk, every configuration variable, security design, tests, and how to extend the system.
-- Service READMEs: [ai/](ai/README.md), [backend/](backend/README.md), [frontend/](frontend/README.md); data files: [ai/data/README.md](ai/data/README.md); logs: [logs/README.md](logs/README.md).
+- Service READMEs: [ai/](ai/README.md), [backend/](backend/README.md), [frontend/](frontend/README.md); data folders: [ai/seed/README.md](ai/seed/README.md), [backend/seed/README.md](backend/seed/README.md); logs: [docs/LOGS.md](docs/LOGS.md).
 - Every source file starts with a header (Purpose, Outcome, Used by, Uses) and has line-level comments.

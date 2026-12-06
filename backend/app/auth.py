@@ -39,6 +39,7 @@ from fastapi import Depends, HTTPException, Request, status  # dependency inject
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer  # reads "Authorization: Bearer <token>"
 from pydantic import BaseModel, Field  # Principal model
 
+from .bootstrap import ensure_data  # recreate backend/data/ if it was deleted
 from .config import get_settings  # auth settings
 
 bearer = HTTPBearer(auto_error=False)  # auto_error=False: we return our own 401 message when the header is missing
@@ -63,6 +64,7 @@ def _dev_users() -> dict:
     s = get_settings()  # current configuration
     if s.env != "local" or s.auth_mode != "dev":  # never expose or mint dev identities outside local dev mode
         raise HTTPException(status.HTTP_403_FORBIDDEN, "dev tokens are disabled outside ENV=local")  # refuse
+    ensure_data()  # users.json comes back from backend/seed/ if backend/data/ was deleted
     return json.loads(s.users_file.read_text(encoding="utf-8"))  # {"frank": {...}, "erin": {...}}
 
 

@@ -2,8 +2,5 @@
 .venv
 **/__pycache__
 .pytest_cache
-data/audit
-data/eval
-data/checkpoints.sqlite*
-data/vectors-*
+data
 .env

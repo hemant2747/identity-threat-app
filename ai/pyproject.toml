@@ -16,7 +16,7 @@ build-backend = "setuptools.build_meta"
 name = "a6-ai"                                # distribution name: the AI agent service of the A6 repo
 version = "0.2.0"
 description = "A6 agent service: LangGraph detection and response agents with switchable LLM and vector store"
-readme = "data/README.md"
+readme = "README.md"                          # ai/README.md (the service overview)
 requires-python = ">=3.10"                    # tested on 3.10, 3.12 and 3.13
 dependencies = [                              # always installed (enough for the fully offline mode)
   "langgraph>=1.0,<2",                        # agent graphs: StateGraph, Send, interrupt, checkpointers

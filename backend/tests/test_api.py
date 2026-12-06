@@ -114,3 +114,23 @@ def test_knowledge_search_validates_input():  # validation before forwarding
     assert client.get("/a6/knowledge/search", params={"q": "ab"}, headers=_h("erin")).status_code == 422  # too short
     r = client.get("/a6/knowledge/search", params={"q": "token replay", "k": 1}, headers=_h("erin"))  # valid
     assert r.status_code == 200 and CALLS[-1]["query"] == {"q": "token replay", "k": "1"}  # forwarded, no "type"
+
+
+def test_deleted_data_dir_is_recreated(monkeypatch, tmp_path):  # rm -rf backend/data -> sign-in still works
+    import shutil  # delete like the user would
+
+    from app.config import get_settings  # settings cache
+
+    data = tmp_path / "data"  # a private data folder for this test
+    monkeypatch.setenv("USERS_FILE", str(data / "users.json"))  # point the backend at it
+    get_settings.cache_clear()  # re-read env
+    try:
+        assert client.get("/auth/dev-users").status_code == 200  # first use creates it from backend/seed/
+        assert (data / "users.json").exists() and (data / "README.md").exists()  # folder has its data
+        shutil.rmtree(data)  # deleted while the backend is running
+        users = client.get("/auth/dev-users").json()["users"]  # next sign-in page load
+        assert {u["id"] for u in users} == {"frank", "hemant", "erin"}  # recreated with the test users
+        assert client.post("/auth/dev-token?user=frank").status_code == 200  # and sign-in works
+    finally:
+        monkeypatch.delenv("USERS_FILE")  # back to the default
+        get_settings.cache_clear()  # re-read env

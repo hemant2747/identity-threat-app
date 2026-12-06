@@ -167,22 +167,23 @@ Generated from the real import graph of the code: Python imports for `ai/` and `
 |---|---|---|---|---|
 | `ai/agent_api/__init__.py` | 9 | The HTTP layer of the AI agent service (ai/) | - | `agent_api/routes.py`, `tests/test_agent_api.py` |
 | `ai/agent_api/__main__.py` | 38 | `python -m agent_api` starts the agent service | `core/config.py`, `core/logs.py` | - |
-| `ai/agent_api/main.py` | 110 | The AI agent service (FastAPI app) that runs the LangGraph agents | `agent_api/routes.py`, `agent_api/security.py`, `core/config.py`, `core/logs.py`, `core/telemetry.py`, `core/vectorstore/__init__.py` | `tests/test_agent_api.py` |
-| `ai/agent_api/registry.py` | 140 | The agent service's list of incidents and their response threads | `core/config.py`, `itdr/graph.py` | `agent_api/routes.py`, `tests/test_agent_api.py` |
+| `ai/agent_api/main.py` | 131 | The AI agent service (FastAPI app) that runs the LangGraph agents | `agent_api/routes.py`, `agent_api/security.py`, `core/bootstrap.py`, `core/config.py`, `core/logs.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `itdr/graph.py` | `tests/test_agent_api.py` |
+| `ai/agent_api/registry.py` | 142 | The agent service's list of incidents and their response threads | `core/config.py`, `itdr/graph.py` | `agent_api/routes.py`, `tests/test_agent_api.py` |
 | `ai/agent_api/routes.py` | 110 | The agent service's /v1 API: detection, incidents, approvals, knowledge search | `agent_api/__init__.py`, `agent_api/registry.py`, `agent_api/security.py`, `itdr/graph.py`, `itdr/knowledge.py` | `agent_api/main.py` |
-| `ai/agent_api/security.py` | 48 | Only the backend may call the agent service | `core/config.py` | `agent_api/main.py`, `agent_api/routes.py` |
+| `ai/agent_api/security.py` | 49 | Only the backend may call the agent service | `core/config.py` | `agent_api/main.py`, `agent_api/routes.py` |
 | `ai/core/__init__.py` | 28 | The platform layer shared by the ITDR agents | `core/checkpoint.py`, `core/config.py`, `core/embeddings.py`, `core/llm.py`, `core/vectorstore/__init__.py` | `tests/conftest.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
-| `ai/core/audit.py` | 127 | Append-only, hash-chained audit log (AUDIT_BACKEND=file|mongo) | `core/config.py`, `core/vectorstore/__init__.py` | `itdr/graph.py`, `scripts/demo.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
-| `ai/core/checkpoint.py` | 66 | LangGraph checkpointer factory: CHECKPOINTER=memory|sqlite|mongo | `core/config.py` | `core/__init__.py`, `itdr/graph.py`, `tests/test_itdr.py` |
-| `ai/core/chunking.py` | 90 | Load markdown knowledge files and split them into retrievable chunks | - | `scripts/ingest_knowledge.py`, `tests/test_platform.py` |
-| `ai/core/config.py` | 167 | Every setting of the AI agent service, read from environment variables and .env | - | `agent_api/__main__.py`, `agent_api/main.py`, `agent_api/registry.py`, `agent_api/security.py`, `core/__init__.py`, `core/audit.py`, `core/checkpoint.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `itdr/evaluate.py`, `itdr/graph.py`, `itdr/knowledge.py`, `itdr/response.py`, `scripts/demo.py`, `scripts/doctor.py`, `scripts/ingest_knowledge.py`, `tests/test_itdr.py`, `tests/test_platform.py` |
-| `ai/core/embeddings.py` | 175 | Embedding factory: switch with EMBEDDING_PROVIDER / EMBEDDING_MODEL / EMBEDDING_DIM | `core/config.py`, `core/text.py` | `core/__init__.py`, `core/vectorstore/__init__.py`, `core/vectorstore/retriever.py`, `itdr/knowledge.py`, `scripts/doctor.py`, `scripts/ingest_knowledge.py`, `tests/test_platform.py` |
+| `ai/core/audit.py` | 128 | Append-only, hash-chained audit log (AUDIT_BACKEND=file|mongo) | `core/config.py`, `core/vectorstore/__init__.py` | `itdr/graph.py`, `scripts/demo.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
+| `ai/core/bootstrap.py` | 187 | Recreate ai/data/ from ai/seed/ and keep the knowledge vectors up to date | `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/vectorstore/__init__.py` | `agent_api/main.py`, `itdr/evaluate.py`, `scripts/demo.py`, `scripts/ingest_knowledge.py`, `tests/conftest.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
+| `ai/core/checkpoint.py` | 79 | LangGraph checkpointer factory: CHECKPOINTER=memory|sqlite|mongo | `core/config.py` | `core/__init__.py`, `itdr/graph.py`, `tests/test_itdr.py` |
+| `ai/core/chunking.py` | 90 | Load markdown knowledge files and split them into retrievable chunks | - | `core/bootstrap.py`, `tests/test_platform.py` |
+| `ai/core/config.py` | 167 | Every setting of the AI agent service, read from environment variables and .env | - | `agent_api/__main__.py`, `agent_api/main.py`, `agent_api/registry.py`, `agent_api/security.py`, `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/checkpoint.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `itdr/evaluate.py`, `itdr/graph.py`, `itdr/knowledge.py`, `itdr/response.py`, `scripts/demo.py`, `scripts/doctor.py`, `tests/test_itdr.py`, `tests/test_platform.py` |
+| `ai/core/embeddings.py` | 175 | Embedding factory: switch with EMBEDDING_PROVIDER / EMBEDDING_MODEL / EMBEDDING_DIM | `core/config.py`, `core/text.py` | `core/__init__.py`, `core/bootstrap.py`, `core/vectorstore/__init__.py`, `core/vectorstore/retriever.py`, `itdr/knowledge.py`, `scripts/doctor.py`, `scripts/ingest_knowledge.py`, `tests/test_platform.py` |
 | `ai/core/guardrails.py` | 116 | Prompt-injection scanning and fencing of untrusted text | `core/config.py` | `itdr/correlation.py`, `tests/test_platform.py` |
 | `ai/core/llm.py` | 193 | Chat-model factory: switch the LLM with LLM_PROVIDER / LLM_MODEL / LLM_API_KEY in .env | `core/config.py` | `core/__init__.py`, `itdr/correlation.py`, `scripts/doctor.py`, `tests/test_platform.py` |
 | `ai/core/logs.py` | 53 | One log format for the agent service, including uvicorn's own messages | - | `agent_api/__main__.py`, `agent_api/main.py` |
 | `ai/core/telemetry.py` | 106 | Tracing spans and lightweight in-process metrics | `core/config.py` | `agent_api/main.py`, `itdr/correlation.py`, `itdr/graph.py`, `itdr/knowledge.py` |
 | `ai/core/text.py` | 91 | Small, dependency-free text helpers | - | `core/embeddings.py` |
-| `ai/core/vectorstore/__init__.py` | 70 | Vector store factory: VECTOR_BACKEND=json|mongo picks the implementation | `core/config.py`, `core/embeddings.py`, `core/vectorstore/base.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | `agent_api/main.py`, `core/__init__.py`, `core/audit.py`, `core/vectorstore/retriever.py`, `itdr/knowledge.py`, `scripts/doctor.py`, `scripts/ingest_knowledge.py`, `tests/test_platform.py` |
+| `ai/core/vectorstore/__init__.py` | 70 | Vector store factory: VECTOR_BACKEND=json|mongo picks the implementation | `core/config.py`, `core/embeddings.py`, `core/vectorstore/base.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | `agent_api/main.py`, `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/vectorstore/retriever.py`, `itdr/knowledge.py`, `scripts/doctor.py`, `tests/test_platform.py` |
 | `ai/core/vectorstore/base.py` | 126 | The vector store contract shared by the JSON and MongoDB backends | - | `core/vectorstore/__init__.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` |
 | `ai/core/vectorstore/json_store.py` | 179 | VECTOR_BACKEND=json: each collection is one plain JSON file in the repo | `core/vectorstore/base.py` | `core/vectorstore/__init__.py`, `tests/test_platform.py` |
 | `ai/core/vectorstore/mongo_store.py` | 180 | VECTOR_BACKEND=mongo: MongoDB collections with vector search | `core/vectorstore/base.py` | `core/vectorstore/__init__.py`, `tests/test_platform.py` |
@@ -190,38 +191,39 @@ Generated from the real import graph of the code: Python imports for `ai/` and `
 | `ai/itdr/__init__.py` | 14 | The A6 identity threat detection and response agents | - | `tests/test_itdr.py` |
 | `ai/itdr/correlation.py` | 297 | Correlation agent (alerts -> incidents), forensics agent and the narrative agent | `core/guardrails.py`, `core/llm.py`, `core/telemetry.py`, `itdr/detectors.py`, `itdr/normalize.py` | `itdr/graph.py`, `itdr/knowledge.py`, `itdr/response.py`, `scripts/a6_scale.py`, `tests/test_itdr.py`, `tests/test_knowledge.py` |
 | `ai/itdr/detectors.py` | 271 | Anomaly agents: one deterministic detector per identity-attack signal | `itdr/generator.py`, `itdr/normalize.py` | `itdr/correlation.py`, `itdr/evaluate.py`, `itdr/graph.py`, `scripts/a6_scale.py`, `tests/test_itdr.py` |
-| `ai/itdr/evaluate.py` | 152 | A6 evaluation: detection quality, false positives, gating, latency, runbook retrieval | `core/config.py`, `itdr/detectors.py`, `itdr/graph.py` | `tests/test_itdr.py` |
+| `ai/itdr/evaluate.py` | 155 | A6 evaluation: detection quality, false positives, gating, latency, runbook retrieval | `core/bootstrap.py`, `core/config.py`, `itdr/detectors.py`, `itdr/graph.py` | `tests/test_itdr.py` |
 | `ai/itdr/generator.py` | 323 | Synthetic Entra ID + Okta telemetry for a ~200-user company, with labelled attack chains | - | `itdr/detectors.py`, `itdr/graph.py`, `scripts/a6_scale.py` |
-| `ai/itdr/graph.py` | 340 | The two LangGraph graphs that orchestrate every A6 agent | `core/audit.py`, `core/checkpoint.py`, `core/config.py`, `core/telemetry.py`, `itdr/correlation.py`, `itdr/detectors.py`, `itdr/generator.py`, `itdr/identity_graph.py`, `itdr/knowledge.py`, `itdr/normalize.py`, `itdr/response.py` | `agent_api/registry.py`, `agent_api/routes.py`, `itdr/evaluate.py`, `scripts/demo.py`, `tests/test_itdr.py`, `tests/test_knowledge.py` |
+| `ai/itdr/graph.py` | 344 | The two LangGraph graphs that orchestrate every A6 agent | `core/audit.py`, `core/checkpoint.py`, `core/config.py`, `core/telemetry.py`, `itdr/correlation.py`, `itdr/detectors.py`, `itdr/generator.py`, `itdr/identity_graph.py`, `itdr/knowledge.py`, `itdr/normalize.py`, `itdr/response.py` | `agent_api/main.py`, `agent_api/registry.py`, `agent_api/routes.py`, `itdr/evaluate.py`, `scripts/demo.py`, `tests/test_itdr.py`, `tests/test_knowledge.py` |
 | `ai/itdr/identity_graph.py` | 113 | Graph builder + attack-path agent: "from this identity, what can an attacker reach?" | `itdr/normalize.py` | `itdr/graph.py` |
-| `ai/itdr/knowledge.py` | 143 | Knowledge agents backed by the vector store (VECTOR_BACKEND=json|mongo) | `core/config.py`, `core/embeddings.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `core/vectorstore/retriever.py`, `itdr/correlation.py` | `agent_api/routes.py`, `itdr/graph.py`, `scripts/doctor.py`, `scripts/ingest_knowledge.py`, `tests/test_knowledge.py` |
+| `ai/itdr/knowledge.py` | 143 | Knowledge agents backed by the vector store (VECTOR_BACKEND=json|mongo) | `core/config.py`, `core/embeddings.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `core/vectorstore/retriever.py`, `itdr/correlation.py` | `agent_api/routes.py`, `itdr/graph.py`, `scripts/doctor.py`, `tests/test_knowledge.py` |
 | `ai/itdr/normalize.py` | 114 | Ingestion agent: Entra ID sign-in/audit + Okta System Log -> one Event schema | - | `itdr/correlation.py`, `itdr/detectors.py`, `itdr/graph.py`, `itdr/identity_graph.py`, `scripts/a6_scale.py`, `tests/test_itdr.py` |
 | `ai/itdr/response.py` | 131 | Response agent (containment plan), approval policy and the action executor | `core/config.py`, `itdr/correlation.py` | `itdr/graph.py`, `tests/test_itdr.py` |
 | `ai/scripts/__init__.py` | 7 | Command-line tools, run as modules from the repository root: | - | - |
 | `ai/scripts/a6_scale.py` | 83 | Scale and false-positive benchmark | `itdr/correlation.py`, `itdr/detectors.py`, `itdr/generator.py`, `itdr/normalize.py` | - |
-| `ai/scripts/demo.py` | 82 | End-to-end demo in the terminal (no curl needed; same in PowerShell and bash) | `core/audit.py`, `core/config.py`, `itdr/graph.py` | - |
+| `ai/scripts/demo.py` | 85 | End-to-end demo in the terminal (no curl needed; same in PowerShell and bash) | `core/audit.py`, `core/bootstrap.py`, `core/config.py`, `itdr/graph.py` | - |
 | `ai/scripts/doctor.py` | 71 | Check that the configured LLM, embeddings and vector store actually work | `core/config.py`, `core/embeddings.py`, `core/llm.py`, `core/vectorstore/__init__.py`, `itdr/knowledge.py` | - |
-| `ai/scripts/ingest_knowledge.py` | 88 | Build the "knowledge" collection from data/knowledge/*.md | `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/vectorstore/__init__.py`, `itdr/knowledge.py` | `tests/conftest.py`, `tests/test_knowledge.py` |
-| `ai/tests/conftest.py` | 49 | Shared pytest setup for the agent service: every test runs offline against a copy of data/ | `core/__init__.py`, `scripts/ingest_knowledge.py` | - |
-| `ai/tests/test_agent_api.py` | 87 | The agent service's HTTP API (agent_api/), called the way the backend calls it | `agent_api/__init__.py`, `agent_api/main.py`, `agent_api/registry.py` | - |
-| `ai/tests/test_itdr.py` | 117 | The ITDR agents end to end: quality gates, approvals, restart durability, forensics, injection | `core/checkpoint.py`, `core/config.py`, `itdr/__init__.py`, `itdr/correlation.py`, `itdr/detectors.py`, `itdr/evaluate.py`, `itdr/graph.py`, `itdr/normalize.py`, `itdr/response.py` | - |
-| `ai/tests/test_knowledge.py` | 102 | Knowledge agents on the vector store: runbook RAG, LangChain retriever, memory, fail-open | `core/__init__.py`, `core/audit.py`, `core/vectorstore/retriever.py`, `itdr/correlation.py`, `itdr/graph.py`, `itdr/knowledge.py`, `scripts/ingest_knowledge.py` | - |
-| `ai/tests/test_platform.py` | 165 | Platform tests: env switches, vector store backends, chunking, guardrails, audit | `core/__init__.py`, `core/audit.py`, `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/vectorstore/__init__.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | - |
+| `ai/scripts/ingest_knowledge.py` | 54 | Command line for building the "knowledge" collection from data/knowledge/*.md | `core/bootstrap.py`, `core/embeddings.py` | - |
+| `ai/tests/conftest.py` | 50 | Shared pytest setup for the agent service: every test runs offline against a copy of data/ | `core/__init__.py`, `core/bootstrap.py` | - |
+| `ai/tests/test_agent_api.py` | 88 | The agent service's HTTP API (agent_api/), called the way the backend calls it | `agent_api/__init__.py`, `agent_api/main.py`, `agent_api/registry.py` | - |
+| `ai/tests/test_itdr.py` | 168 | The ITDR agents end to end: quality gates, approvals, restart durability, forensics, injection | `core/checkpoint.py`, `core/config.py`, `itdr/__init__.py`, `itdr/correlation.py`, `itdr/detectors.py`, `itdr/evaluate.py`, `itdr/graph.py`, `itdr/normalize.py`, `itdr/response.py` | - |
+| `ai/tests/test_knowledge.py` | 102 | Knowledge agents on the vector store: runbook RAG, LangChain retriever, memory, fail-open | `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/vectorstore/retriever.py`, `itdr/correlation.py`, `itdr/graph.py`, `itdr/knowledge.py` | - |
+| `ai/tests/test_platform.py` | 240 | Platform tests: env switches, vector store backends, chunking, guardrails, audit | `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/vectorstore/__init__.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | - |
 
 ### backend/ - the API gateway
 
 | File | Lines | Purpose | Uses (internal) | Used by |
 |---|---|---|---|---|
-| `backend/app/__init__.py` | 11 | The A6 backend (public API gateway) | - | `app/main.py`, `app/routes.py`, `tests/conftest.py`, `tests/test_api.py` |
+| `backend/app/__init__.py` | 12 | The A6 backend (public API gateway) | - | `app/main.py`, `app/routes.py`, `tests/conftest.py`, `tests/test_api.py` |
 | `backend/app/__main__.py` | 37 | `python -m app` starts the backend | `app/config.py`, `app/logs.py` | - |
-| `backend/app/agent_client.py` | 96 | The backend's HTTP client for the AI agent service | `app/config.py` | `app/main.py`, `app/routes.py`, `tests/conftest.py`, `tests/test_api.py` |
-| `backend/app/auth.py` | 142 | Authentication: every request becomes a Principal; only admins may detect or approve | `app/config.py` | `app/main.py`, `app/routes.py` |
-| `backend/app/config.py` | 99 | Every setting of the backend (API gateway), read from environment variables and .env | - | `app/__main__.py`, `app/agent_client.py`, `app/auth.py`, `app/main.py`, `tests/conftest.py`, `tests/test_api.py` |
+| `backend/app/agent_client.py` | 97 | The backend's HTTP client for the AI agent service | `app/config.py` | `app/main.py`, `app/routes.py`, `tests/conftest.py`, `tests/test_api.py` |
+| `backend/app/auth.py` | 144 | Authentication: every request becomes a Principal; only admins may detect or approve | `app/bootstrap.py`, `app/config.py` | `app/main.py`, `app/routes.py` |
+| `backend/app/bootstrap.py` | 82 | Recreate backend/data/ from backend/seed/ whenever it is missing | `app/config.py` | `app/auth.py`, `app/main.py` |
+| `backend/app/config.py` | 99 | Every setting of the backend (API gateway), read from environment variables and .env | - | `app/__main__.py`, `app/agent_client.py`, `app/auth.py`, `app/bootstrap.py`, `app/main.py`, `tests/conftest.py`, `tests/test_api.py` |
 | `backend/app/logs.py` | 50 | One log format for the backend, including uvicorn's own messages | - | `app/__main__.py`, `app/main.py` |
-| `backend/app/main.py` | 132 | The backend: the public API that the Next.js frontend calls | `app/__init__.py`, `app/agent_client.py`, `app/auth.py`, `app/config.py`, `app/logs.py`, `app/routes.py` | `tests/test_api.py` |
-| `backend/app/routes.py` | 91 | The public /a6 API: who may do what, then forward to the agent service | `app/__init__.py`, `app/agent_client.py`, `app/auth.py` | `app/main.py` |
-| `backend/tests/conftest.py` | 120 | Backend test setup: pinned settings and an in-process fake agent service | `app/__init__.py`, `app/agent_client.py`, `app/config.py` | - |
-| `backend/tests/test_api.py` | 116 | The backend: authentication, roles, forwarding to the agent, error translation | `app/__init__.py`, `app/agent_client.py`, `app/config.py`, `app/main.py` | - |
+| `backend/app/main.py` | 136 | The backend: the public API that the Next.js frontend calls | `app/__init__.py`, `app/agent_client.py`, `app/auth.py`, `app/bootstrap.py`, `app/config.py`, `app/logs.py`, `app/routes.py` | `tests/test_api.py` |
+| `backend/app/routes.py` | 92 | The public /a6 API: who may do what, then forward to the agent service | `app/__init__.py`, `app/agent_client.py`, `app/auth.py` | `app/main.py` |
+| `backend/tests/conftest.py` | 123 | Backend test setup: pinned settings and an in-process fake agent service | `app/__init__.py`, `app/agent_client.py`, `app/config.py` | - |
+| `backend/tests/test_api.py` | 136 | The backend: authentication, roles, forwarding to the agent, error translation | `app/__init__.py`, `app/agent_client.py`, `app/config.py`, `app/main.py` | - |
 
 ### frontend/ - the Next.js console
 
@@ -268,7 +270,7 @@ Also in `frontend/`: `app/globals.css` (the whole visual system: tokens and comp
 | `env/pick_ollama_models.py` | Chooses the Ollama models for a run: configured if pulled, else the best installed (measures the embedding size), else offline fallbacks | `start-all.sh`, `start-all.ps1` |
 | `start-all.sh`, `start-all.ps1` | First-run setup and start of agent -> backend -> frontend, health waits, logs appended to `logs/` | you, CI (e2e job) |
 | `stop-all.sh`, `stop-all.ps1` | Stop the services and their child processes | you, `start-all.* -f` on Ctrl+C |
-| `logs/README.md` | What each log file holds and how to follow one request through all three | you |
+| `docs/LOGS.md` | What each log file holds and how to follow one request through all three (`logs/` itself is generated) | you |
 | `e2e/smoke.py` | End-to-end check of the running stack through the frontend (stdlib only) | CI, `make smoke`, you |
 | `ai/pyproject.toml`, `backend/pyproject.toml` | Each Python service's package, dependencies, extras, pytest and ruff settings | pip, pytest, `start-all.*`, Dockerfiles, CI |
 | `frontend/package.json` | Next.js 16, React 19, fonts; scripts `dev`, `build`, `start`, `lint`, `typecheck` | npm, `start-all.*`, CI |
@@ -277,8 +279,8 @@ Also in `frontend/`: `app/globals.css` (the whole visual system: tokens and comp
 | `docker-compose.yml` | MongoDB with vector search, optional Ollama, and the three services (agent not published) | `make docker-up`, `tasks.ps1 mongo-up` |
 | `.github/workflows/ci.yml`, `.gitlab-ci.yml` | Jobs ai (3.10/3.12 + quality gate), backend, frontend (lint, types, build), e2e (start-all + smoke) | GitHub / GitLab |
 | `.gitignore`, `.gitattributes` | Keep secrets, logs, venvs, node_modules and runtime data out of git; LF line endings (`*.sh` must stay LF) | git |
-| `ai/data/README.md`, `backend/data/README.md` | What every data file is (JSON cannot hold comments) | you |
-| `ai/data/knowledge/*.md` | Runbooks, MITRE technique notes, approval policy (the RAG corpus) | `ai/scripts/ingest_knowledge.py` |
+| `ai/seed/README.md`, `backend/seed/README.md` | What every file in the generated `data/` folders is; copied there as `data/README.md` | you |
+| `ai/seed/knowledge/*.md` | Runbooks, MITRE technique notes, approval policy (the RAG corpus), copied to `ai/data/knowledge/` | `ai/core/bootstrap.py` |
 | `ai/data/vectors/knowledge.json` | Prebuilt JSON vector collection (offline hash embeddings) | `ai/itdr/knowledge.py`, `ai/agent_api/main.py`, `ai/scripts/doctor.py` |
 | `backend/data/users.json` | Test users and roles for `AUTH_MODE=dev` | `backend/app/auth.py` |
 
@@ -311,22 +313,34 @@ Inside each Python service, the first `get_settings()` call builds the settings 
 3. The object is cached (`lru_cache`). In the agent service, factories read it lazily: `get_chat_model()` (`ai/core/llm.py`), `get_embeddings()` (`ai/core/embeddings.py`), `get_store()` (`ai/core/vectorstore/__init__.py`), `get_checkpointer()` (`ai/core/checkpoint.py`), `AuditLog()` (`ai/core/audit.py`). `core.reset_all()` clears them; tests use it to switch backends inside one process.
 4. `python -m agent_api` / `python -m app` (`__main__.py`) call `setup_logging()` (`core/logs.py` / `app/logs.py`) so uvicorn's own lines share the service's format, then `uvicorn.run()` on the configured host and port.
 
-### 4.2 Building the knowledge base: `ingest_knowledge --if-needed` / `--force`
+### 4.2 Recreating `ai/data/` and building the knowledge base
+
+`ai/data/` is generated, so every entry point first calls `ensure_ready()` (start-all through `ingest_knowledge --if-needed`, the agent's start-up hook, `scripts.demo`, `itdr.evaluate`; the tests call `ensure_data()` + `ingest()` on a temp folder).
 
 ```text
-ai/scripts/ingest_knowledge.py: needs_ingest()  (--if-needed)
- ├─ store.count() == 0                       -> "collection is empty"     -> ingest(force=True)
- ├─ store.stored_fingerprint != fingerprint() -> "built with X, config Y"  -> ingest(force=True)
- └─ otherwise                                 -> skipped
-ai/scripts/ingest_knowledge.py: ingest(force)
- ├─ ai/core/vectorstore/__init__.py: get_store("knowledge")             -> JsonVectorStore (VECTOR_DIR) or MongoVectorStore
- ├─ store.reset()                                                       -> empty collection, adopt the new fingerprint
- ├─ for each ai/data/knowledge/*.md:
- │    ai/core/chunking.py: load_markdown(path) + chunk_markdown(...)    -> Chunks "rb-...#0", "#1", ...
- ├─ ai/core/embeddings.py: get_embeddings().embed_documents(texts)      -> one vector per chunk (doc prefix added)
- ├─ store.upsert(Records)                                               -> atomic write of <VECTOR_DIR>/knowledge.json
- └─ store.ensure_indexes()   (MongoDB only)                             -> $vectorSearch index, waits until queryable
+ai/core/bootstrap.py: ensure_ready()
+ ├─ ensure_data()                                    recreate DATA_DIR, knowledge/, audit/, VECTOR_DIR
+ │    for each file in ai/seed/ (README.md, knowledge/*.md), compared with DATA_DIR/.seed-state.json:
+ │      missing in data/                       -> copy                           ("restored knowledge/rb-...md")
+ │      identical to the seed                  -> nothing
+ │      unchanged since copied, seed changed   -> copy the new seed version      ("updated ... from the seed")
+ │      edited by you                          -> keep
+ ├─ needs_ingest()
+ │    store.count() == 0                       -> "collection is empty"
+ │    store.stored_fingerprint != fingerprint() -> "built with X, config is Y"
+ │    hash(data/knowledge/*.md) != DATA_DIR/.ingest-state.json[backend|location|fingerprint]
+ │                                             -> "knowledge files changed since the last build"
+ └─ ingest(force=True) when a reason was found
+      ├─ ai/core/vectorstore/__init__.py: get_store("knowledge")       -> JsonVectorStore (VECTOR_DIR) or MongoVectorStore
+      ├─ store.reset()                                                 -> empty collection, adopt the new fingerprint
+      ├─ for each ai/data/knowledge/*.md: load_markdown + chunk_markdown -> Chunks "rb-...#0", "#1", ...
+      ├─ get_embeddings().embed_documents(texts)                       -> one vector per chunk (doc prefix added)
+      ├─ store.upsert(Records)                                         -> atomic write of <VECTOR_DIR>/knowledge.json
+      ├─ store.ensure_indexes()   (MongoDB only)                       -> $vectorSearch index, waits until queryable
+      └─ DATA_DIR/.ingest-state.json[key] = hash of the files          -> the next start skips the rebuild
 ```
+
+The backend does the same for its folder: `backend/app/bootstrap.py: ensure_data()` copies `backend/seed/users.json` and `README.md` into the folder of `USERS_FILE` (default `backend/data/`) at start-up and before every test-user lookup. `start-all.*` and `stop-all.*` recreate `logs/`.
 
 ### 4.3 Detection: the admin presses "Run detection"
 
@@ -511,7 +525,7 @@ Filters use a subset of MongoDB syntax (`$eq $ne $in $nin $lt $lte $gt $gte $exi
 
 ### 7.2 JSON backend (`VECTOR_BACKEND=json`)
 
-- One file per collection: `ai/data/vectors/<collection>.json`, format in `ai/data/README.md`.
+- One file per collection: `<VECTOR_DIR>/<collection>.json` (generated; `ai/data/vectors*/`), format in `ai/seed/README.md` (copied to `ai/data/README.md`).
 - Loaded into memory as a NumPy matrix; search is exact cosine (`matrix @ query`), filters applied as a mask.
 - Writes rewrite the file atomically (temp file + `os.replace`), one record per line so changes diff cleanly.
 - Good up to roughly 100k records; one writer process at a time.
@@ -596,7 +610,7 @@ All settings live in the one `.env` at the repository root. The agent service re
 | `AGENT_WORKERS` | `2` | background threads running response graphs | `ai/agent_api/registry.py` |
 | `LOG_MAX_MB` | `20` | a log over this size is moved to `.log.1` at the next start | `start-all.*` |
 | **Agent service** | | | |
-| `DATA_DIR` | `data` | agent data: knowledge, audit, eval, sqlite (relative = `ai/`) | `ai/core/audit.py`, `ai/core/checkpoint.py`, `ai/itdr/evaluate.py`, `ai/scripts/ingest_knowledge.py` |
+| `DATA_DIR` | `data` | agent data: knowledge copy, audit, eval, sqlite (relative = `ai/`); generated from `ai/seed/`, safe to delete | `ai/core/bootstrap.py`, `ai/core/audit.py`, `ai/core/checkpoint.py`, `ai/itdr/evaluate.py` |
 | `LLM_PROVIDER` | `fake` | see section 8 | `ai/core/llm.py` |
 | `LLM_MODEL` | `qwen3:8b` | model name / tag | `ai/core/llm.py` |
 | `LLM_TEMPERATURE` | `0.0` | sampling temperature | `ai/core/llm.py` |
@@ -634,7 +648,7 @@ All settings live in the one `.env` at the repository root. The agent service re
 | `AUTH_MODE` | `dev` | dev, entra | `backend/app/auth.py` |
 | `JWT_SECRET` | dev value | dev token signing key | `backend/app/auth.py` |
 | `ENTRA_TENANT_ID` / `ENTRA_AUDIENCE` | empty | Entra token validation | `backend/app/auth.py` |
-| `USERS_FILE` / `GROUP_MAP_FILE` | `data/users.json` / `data/group_map.json` | test users; Entra group-id mapping (relative = `backend/`) | `backend/app/auth.py` |
+| `USERS_FILE` / `GROUP_MAP_FILE` | `data/users.json` / `data/group_map.json` | test users (recreated from `backend/seed/users.json`); Entra group-id mapping (relative = `backend/`) | `backend/app/auth.py`, `backend/app/bootstrap.py` |
 
 ---
 
@@ -720,11 +734,11 @@ The frontend's TypeScript copies of these shapes (what the console reads) are in
 
 | Where | Run | Tests | Covers |
 |---|---|---|---|
-| `ai/tests/test_platform.py` | `cd ai && .venv/bin/python -m pytest -q` (34 tests, offline) | filter semantics, JSON vs Mongo parity, JSON file format, fingerprint mismatch, chunking, injection rules, audit tampering, config validation, every LLM provider class | `ai/core/*` |
+| `ai/tests/test_platform.py` | `cd ai && .venv/bin/python -m pytest -q` (37 tests, offline) | filter semantics, JSON vs Mongo parity, JSON file format, fingerprint mismatch, chunking, injection rules, audit tampering, config validation, every LLM provider class, deleted `data/` rebuilt from the seed, edits kept / seed updates applied, new knowledge files trigger a rebuild | `ai/core/*` |
 | `ai/tests/test_knowledge.py` | (same run) | right runbook first, retriever filters, narrative citations, incident memory, fail-open, MongoDB parity | `ai/itdr/knowledge.py`, `ai/core/vectorstore/*` |
 | `ai/tests/test_itdr.py` | (same run) | quality gates via `evaluate()`, interrupt/resume with silence = reject, restart durability (SQLite), parallel responses sharing one SQLite checkpointer, forensics ranking, log-field injection | `ai/itdr/*` |
 | `ai/tests/test_agent_api.py` | (same run) | probes without token, 401 without the service token, inline and background responses, approver recorded as sent by the backend, 409 on replay, 422 on bad bodies, search | `ai/agent_api/*` |
-| `backend/tests/test_api.py` | `cd backend && .venv/bin/python -m pytest -q` (8 tests) | 401 / 403 before the agent is called, service token + request id forwarded, user token not forwarded, approver from token, 409 / 404 pass-through, 503 / 502 / 504 mapping, token-mismatch hint, dev users, readiness | `backend/app/*` (fake agent through `httpx.ASGITransport`) |
+| `backend/tests/test_api.py` | `cd backend && .venv/bin/python -m pytest -q` (9 tests) | 401 / 403 before the agent is called, service token + request id forwarded, user token not forwarded, approver from token, 409 / 404 pass-through, 503 / 502 / 504 mapping, token-mismatch hint, dev users, readiness, `data/` deleted while running is recreated | `backend/app/*` (fake agent through `httpx.ASGITransport`) |
 | `frontend/` | `npm run lint && npm run typecheck && npm run build` | ESLint (React rules), strict TypeScript, a production build that also validates the Next.js 16 Cache Components rules | `frontend/*` |
 | `e2e/smoke.py` | `python e2e/smoke.py` against a running stack | sign-in list and tokens, readiness, 403 for read-only detection and approval, background responses finish, approver = token user, 409 replay, search, one request id in all three logs | the three services together |
 
@@ -744,7 +758,7 @@ CI (`.github/workflows/ci.yml`, `.gitlab-ci.yml`) has four jobs: **ai** (tests o
 2. Add its name to `DETECTORS`; if it needs extra arguments, add a branch in `run_detector`. The graph's `fan_out` picks it up automatically.
 3. Add a pattern to `PATTERNS` in `ai/itdr/correlation.py` (signal types, hypothesis, MITRE ids).
 4. Add plan steps for it in `plan_containment` (`ai/itdr/response.py`) if it implies new actions.
-5. Add a runbook in `ai/data/knowledge/` with `signals: [your_detector]`, then `python -m scripts.ingest_knowledge --force` (inside `ai/`).
+5. Add a runbook in `ai/seed/knowledge/` with `signals: [your_detector]`; the next start indexes it.
 6. Add a unit test with positive and negative events, and run `python -m scripts.a6_scale` (inside `ai/`) to check the false-positive budget at 2,000 users.
 7. The console needs nothing: `frontend/lib/format.ts::signalName` turns the detector name into a label, and the evidence chain shows its summary and indicators.
 
@@ -773,7 +787,7 @@ Nothing in `ai/itdr/` changes.
 
 ### 14.4 Add knowledge
 
-Drop a markdown file into `ai/data/knowledge/` with the front matter described in `ai/data/README.md`, run `python -m scripts.ingest_knowledge --force` (inside `ai/`), and commit the updated `ai/data/vectors/knowledge.json`.
+Drop a markdown file into `ai/data/knowledge/` (this machine only) or `ai/seed/knowledge/` (shipped with the repo) with the front matter described in `ai/seed/README.md`, and restart: `ensure_ready()` sees that the files changed and rebuilds the vectors.
 
 ### 14.5 Add a node to the response graph (example: open a ticket)
 
@@ -823,6 +837,7 @@ Replace the `else` branch in `IdentityActionExecutor.execute` (`ai/itdr/response
 | Console: "The backend is not reachable" | Backend stopped | `./start-all.sh backend`; read `logs/backend.log` |
 | Incident stays "Agents working" for minutes | The local LLM is slow (CPU-only), or stuck | Watch `logs/agent.log`; a smaller model (`qwen3:4b`, `llama3.1:8b`) or `AGENT_WORKERS=1` on small machines |
 | Incident shows "Response failed" | The response graph raised (LLM error, store error) | The message is on the page; the stack trace is in `logs/agent.log` under the same time |
+| I deleted `ai/data/`, `backend/data/` or `logs/` | Expected; they are generated | Run `./start-all.sh`: the folders come back with their seed data and the vectors are rebuilt (pending approvals, audit chain and incident memory in `ai/data/` start fresh) |
 | `sqlite3.OperationalError: database is locked` in `logs/agent.log` | Two processes use `ai/data/checkpoints.sqlite` (a second agent service started by hand), or a version before the start-up fix | One agent at a time (`./start-all.sh --status`); the agent now opens SQLite once at start-up and waits up to 30 s for a lock |
 | Console says the incident is not known | The agent service restarted; its incident list is in memory | Run detection again; paused decisions still work with `CHECKPOINTER=sqlite` |
 | `EmbeddingMismatch: ... was built with embeddings ...` | Embedding settings changed since the collection was built | `./start-all.sh` rebuilds it; by hand `python -m scripts.ingest_knowledge --force` (inside `ai/`) |
@@ -930,5 +945,7 @@ Tests (`backend/tests/`) replace the agent with a small FastAPI app reached thro
 2026-12-06 11:02:13,102 INFO  [backend] api: rid=7f3a9c01d2e4 user=frank POST /a6/detect 200 455.1ms
 2026-12-06 11:02:13,481 INFO  [agent] api: rid=7f3a9c01d2e4 POST /v1/detect 200 412.8ms
 ```
+
+**Generated folders.** `logs/`, `ai/data/` and `backend/data/` are not in git. Delete any of them and the next start recreates it: `logs/` by the start/stop scripts, `ai/data/` by `ai/core/bootstrap.py` from `ai/seed/` (then the vectors are rebuilt), `backend/data/` by `backend/app/bootstrap.py` from `backend/seed/` (also while running). Seed files you edited inside `data/` are kept; untouched ones follow the seed.
 
 **Containers.** `docker compose --profile app up -d --build` runs the same three services from `ai/Dockerfile`, `backend/Dockerfile` and `frontend/Dockerfile` (Next.js standalone output); the agent publishes no port, and Ollama on the host is reached as `host.docker.internal`.
