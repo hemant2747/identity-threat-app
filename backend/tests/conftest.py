@@ -23,6 +23,7 @@ import os  # environment variables
 os.environ.update({  # real env vars win over .env
     "ENV": "local", "AUTH_MODE": "dev", "JWT_SECRET": "test-secret-at-least-32-bytes-long!!",  # dev tokens
     "AGENT_URL": "http://agent.test", "AGENT_SERVICE_TOKEN": "test-service-token", "LOG_LEVEL": "WARNING",  # agent
+    "FOLDER_CHECK_SECONDS": "0",  # no background data check unless a test starts one (requests still check)
 })
 
 import httpx  # noqa: E402  ASGI transport

@@ -3,9 +3,10 @@
 #
 # Purpose : one short command per common job across the three services (ai/, backend/, frontend/).
 # Usage   : make start | stop | status | logs | smoke        run the whole stack (start-all.sh / stop-all.sh)
+#           make recreate                                    delete logs/ + data folders while running; check they return
 #           make env PROFILE=ollama-json                     switch .env to a profile from env/ (keeps secrets)
 #           make setup                                       create ai/.venv, backend/.venv, frontend/node_modules
-#           make test                                        all tests: agent, backend, frontend (lint+types+build)
+#           make test                                        all tests: agent, backend, log runner, frontend
 #           make ingest | doctor | demo | eval | scale       agent-service tools (run inside ai/)
 #           make mongo-up | mongo-down | docker-up | docker-down
 # Note    : recipe lines must start with a TAB character.
@@ -18,11 +19,11 @@ PROFILE ?= offline
 AI_PY := ai/.venv/bin/python
 BE_PY := backend/.venv/bin/python
 
-.PHONY: help start stop status logs smoke env setup test test-ai test-backend test-frontend ingest doctor demo eval scale mongo-up mongo-down docker-up docker-down
+.PHONY: help start stop status logs smoke recreate env setup test test-ai test-backend test-tools test-frontend ingest doctor demo eval scale mongo-up mongo-down docker-up docker-down
 
 # list the targets
 help:
-	@sed -n '4,11p' Makefile
+	@sed -n '4,12p' Makefile
 
 # start agent, backend and frontend (logs appended to logs/*.log)
 start:
@@ -44,6 +45,10 @@ logs:
 smoke:
 	$(PY) e2e/smoke.py
 
+# delete logs/, ai/data/ and backend/data/ while the stack runs, then check they come back (destructive: --yes)
+recreate:
+	$(PY) e2e/recreate.py --yes
+
 # .env = .env.example + env/$(PROFILE).env, keeping AGENT_SERVICE_TOKEN, JWT_SECRET and API keys
 env:
 	$(PY) env/apply.py $(PROFILE)
@@ -58,7 +63,7 @@ setup:
 	cd frontend && npm ci
 
 # every test of every service
-test: test-ai test-backend test-frontend
+test: test-ai test-backend test-tools test-frontend
 
 # agent service: offline tests (fake LLM, hash embeddings, JSON vectors, mongomock)
 test-ai:
@@ -67,6 +72,10 @@ test-ai:
 # backend: auth, roles, forwarding, error mapping (fake agent in-process)
 test-backend:
 	cd backend && .venv/bin/python -m pytest -q
+
+# the log runner used by start-all (tools/run_logged.py); any Python with pytest will do
+test-tools:
+	$(BE_PY) -m pytest -q tools/tests
 
 # frontend: lint, type check, production build
 test-frontend:

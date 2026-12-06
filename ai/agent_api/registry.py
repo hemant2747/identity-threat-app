@@ -21,9 +21,11 @@ Outcome
     decide(incident_id, approver, decisions) -> resumes the paused thread; raises NothingPending when there is
                                      nothing to decide (the route turns that into HTTP 409)
     summary(record) / get(id) / all_records()   (newest detection run first, then most severe first)
+    drop_paused(reason)           -> incidents waiting for approval become "error" with the reason (their paused
+                                     graph was in a checkpoint database that was deleted - agent_api/datawatch.py)
 
 Used by
-    agent_api/routes.py.
+    agent_api/routes.py, agent_api/datawatch.py (drop_paused).
 
 Uses
     itdr/graph.py (start_response, resume_response, pending_approvals), core/config.py (AGENT_WORKERS).
@@ -110,6 +112,15 @@ def decide(incident_id: str, approver: str, decisions: dict[str, str]) -> dict:
     if incident_id in INCIDENTS:  # known to this process (it may not be after a restart)
         _set(incident_id, status="closed", response=out)  # final state
     return out  # final graph state
+
+
+def drop_paused(reason: str) -> list[str]:
+    """Mark every incident that waits for approval as "error" (its paused graph is gone). Returns their ids."""
+    with _LOCK:  # one writer at a time
+        ids = [i for i, r in INCIDENTS.items() if r["status"] == "awaiting_approval"]  # paused at the approval gate
+        for i in ids:  # each one
+            INCIDENTS[i].update(status="error", error=reason, updated=time.time())  # the UI shows the reason
+    return ids  # for the log line
 
 
 def get(incident_id: str) -> dict | None:

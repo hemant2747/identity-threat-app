@@ -11,20 +11,24 @@ Purpose
     it stays): missing -> copied; unchanged since copied but the seed changed -> updated; edited by you -> kept.
     What was copied is remembered in <folder of USERS_FILE>/.seed-state.json (file -> SHA-256 of the seed version).
 
-    It runs when the backend starts and again before test users are read, so deleting backend/data/ even while
-    the backend is running only costs one file copy on the next sign-in.
+    It runs when the backend starts and before test users are read. While the backend runs, missing() (two
+    file-exists checks) is called before every request and every FOLDER_CHECK_SECONDS (app/datawatch.py), and
+    heal() copies back whatever is gone - so a deleted backend/data/ reappears within seconds, even when nobody
+    signs in.
 
 Outcome
     ensure_data() -> list of notes ("restored users.json", ...)
+    missing()     -> [] when backend/data/ is complete, else what is gone (["users.json", ".seed-state.json"])
+    heal()        -> None when nothing was missing, else the notes of ensure_data()
 
 Used by
-    app/main.py (create_app), app/auth.py (before reading USERS_FILE).
+    app/main.py (create_app), app/auth.py (before reading USERS_FILE), app/datawatch.py (missing, heal).
 
 Uses
     app/config.py (USERS_FILE).
 
 Tested by
-    tests/test_api.py (test_deleted_data_dir_is_recreated).
+    tests/test_api.py (test_deleted_data_dir_is_recreated, test_deleted_data_dir_comes_back_*).
 """
 from __future__ import annotations  # postponed annotations
 
@@ -48,10 +52,16 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()  # content fingerprint
 
 
+def _targets() -> dict[str, Path]:
+    """Seed file name -> where it belongs (next to USERS_FILE)."""
+    users = Path(get_settings().users_file)  # where the test users are read from
+    return {"users.json": users, "README.md": users.parent / "README.md"}  # seed name -> destination
+
+
 def ensure_data() -> list[str]:
     """Copy seed files that are missing or outdated into the backend's data folder. Returns notes."""
     users = Path(get_settings().users_file)  # where the test users are read from
-    targets = {"users.json": users, "README.md": users.parent / "README.md"}  # seed name -> destination
+    targets = _targets()  # seed name -> destination
     notes: list[str] = []  # what changed
     with _LOCK:  # one copy at a time
         users.parent.mkdir(parents=True, exist_ok=True)  # recreate the folder after a delete
@@ -80,3 +90,25 @@ def ensure_data() -> list[str]:
     for n in notes:  # one line per change in logs/backend.log
         log.info("data: %s", n)  # logs/backend.log
     return notes  # for tests
+
+
+def missing() -> list[str]:
+    """What should be in the backend's data folder but is not; [] when complete (file-exists checks only)."""
+    gone = [name for name, dst in _targets().items() if not dst.exists()]  # users.json, README.md
+    if not (Path(get_settings().users_file).parent / ".seed-state.json").exists():  # copy record
+        gone.append(".seed-state.json")  # restored with the files
+    return gone  # [] = complete
+
+
+def heal() -> list[str] | None:
+    """Recreate what missing() reports. None when nothing was missing, else the notes of ensure_data()."""
+    gone = missing()  # cheap check
+    if not gone:  # the usual case
+        return None  # nothing to do
+    folder = Path(get_settings().users_file).parent  # backend/data unless USERS_FILE points elsewhere
+    try:  # "backend/data" when inside the repository
+        where = Path(os.path.relpath(folder, ROOT.parent)).as_posix()  # relative to the repo root
+    except ValueError:  # Windows: another drive
+        where = str(folder)  # full path
+    log.warning("data: missing in %s: %s - recreating from backend/seed/", where, ", ".join(gone))  # logs/backend.log
+    return ensure_data()  # copies back what is gone (thread-safe: _LOCK)

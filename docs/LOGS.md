@@ -1,19 +1,35 @@
 # logs/
 
-One log file per service, written by `start-all.sh` / `start-all.ps1`. The folder is generated and not in git:
-delete it whenever the stack is stopped and the next start (or stop) recreates it. Files are **appended**: each start adds a
-line like `===== 2026-12-06 11:02:10 agent starting (start-all.sh) =====` and `stop-all.*` adds a `stopped` line, so
-earlier runs stay readable. When a file grows past `LOG_MAX_MB` (default 20) it is moved to `<name>.log.1` at the
-next start.
+One log file per service, written while `start-all.sh` / `start-all.ps1` runs the stack. The folder is generated and
+not in git, and you can delete it **at any time, also while everything runs**: it comes back by itself.
+
+Files are **appended**: each start adds a line like `===== 2026-12-06 11:02:10 agent starting (start-all.sh) =====`
+and `stop-all.*` adds a `stopped` line, so earlier runs stay readable. When a file grows past `LOG_MAX_MB` (default 20)
+it is moved to `<name>.log.1` and a new file is started.
 
 | File | Service | What is in it |
 |---|---|---|
-| `agent.log` | AI agent service (`ai/`, port 8100) | knowledge ingestion, one access line per request, agent/LLM errors with stack traces, `pip install` output on first run |
-| `backend.log` | backend (`backend/`, port 8000) | one access line per request **with the signed-in user**, agent-call failures (unreachable, timeout, token mismatch), `pip install` output |
+| `agent.log` | AI agent service (`ai/`, port 8100) | knowledge ingestion, one access line per request, agent/LLM errors with stack traces, `data:` lines when `ai/data/` was recreated, `pip install` output on first run |
+| `backend.log` | backend (`backend/`, port 8000) | one access line per request **with the signed-in user**, agent-call failures (unreachable, timeout, token mismatch), `data:` lines when `backend/data/` was recreated, `pip install` output |
 | `frontend.log` | Next.js frontend (`frontend/`, port 3000) | server start, page requests (dev mode), one line per `/api` call proxied to the backend, server errors, browser console warnings/errors (dev mode), `npm ci` / `next build` output |
-| `.pids/` | - | process ids used by `stop-all.*` (not logs) |
 
-All three use the same line format, and the same **request id** (`rid=...`) travels frontend -> backend -> agent:
+## Deleting logs/ while the stack runs
+
+Every service is started through `tools/run_logged.py`, which appends the service's output to its log file. It
+opens the file for each line and closes it again, so:
+
+- the next line a service prints recreates `logs/` and its file. The first line of the new file explains the gap:
+  `===== 2026-12-06 14:55:02 agent.log was missing (deleted) - recreated by run_logged.py =====`;
+- when a service prints nothing, the runner still checks every `FOLDER_CHECK_SECONDS` (default 5) and recreates
+  the folder and file, so `logs/` reappears within seconds anyway;
+- nothing holds the files open, so on Windows you can delete `logs/` in Explorer while everything runs.
+
+The process ids that `stop-all.*` needs are kept in `.run/` (not in `logs/`), so deleting `logs/` never stops
+`stop-all` from finding the services. Leave `.run/` alone while the stack runs.
+
+## One request across the services
+
+All three logs use the same line format, and the same **request id** (`rid=...`) travels frontend -> backend -> agent:
 
 ```
 2026-12-06 11:02:13,095 INFO  [frontend] proxy: rid=7f3a9c01d2e4 POST /a6/detect 200 470.2ms
@@ -24,7 +40,7 @@ All three use the same line format, and the same **request id** (`rid=...`) trav
 Follow everything while you work:
 
 ```bash
-tail -f logs/agent.log logs/backend.log logs/frontend.log       # Git Bash / Linux / macOS
+tail -F logs/agent.log logs/backend.log logs/frontend.log       # Git Bash / Linux / macOS (-F follows a recreated file)
 Get-Content logs\agent.log, logs\backend.log -Wait -Tail 20     # PowerShell
 grep rid=7f3a9c01d2e4 logs/*.log                                # one request across all services
 ```

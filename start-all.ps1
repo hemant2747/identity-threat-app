@@ -7,8 +7,11 @@
              backend        backend\   python -m app         127.0.0.1:8000   logs\backend.log
              frontend       frontend\  next dev              127.0.0.1:3000   logs\frontend.log
            Logs are APPENDED (a "===== ... starting =====" line per start). Each service runs in a hidden
-           window through cmd.exe so its output is appended byte-for-byte (PowerShell's own >> would write
-           UTF-16 on Windows PowerShell 5.1 and mix encodings in the file).
+           window through tools\run_logged.py, which appends its output byte-for-byte and opens the log only for
+           each write - so logs\ can be deleted while everything runs and comes back with the next line (or
+           within FOLDER_CHECK_SECONDS, default 5, while a service is quiet). Pid files are in .run\.
+           ai\data\ and backend\data\ can be deleted at any time as well: the agent service and the backend check
+           them on every request and every FOLDER_CHECK_SECONDS and recreate them from ai\seed\ / backend\seed\.
            First run: creates .env (if missing) and AGENT_SERVICE_TOKEN (if empty), ai\.venv and backend\.venv
            with pip install -e, frontend\node_modules with npm ci, checks Ollama when .env uses it (a model that
            is not pulled is replaced by the best installed one for this run), and builds
@@ -44,8 +47,11 @@ $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot                                     # repository root
 $Root = $PSScriptRoot
 $LogDir = Join-Path $Root "logs"                                # one log per service
-$PidDir = Join-Path $LogDir ".pids"                             # pid files for stop-all.ps1
-New-Item -ItemType Directory -Force -Path $PidDir | Out-Null
+$RunDir = Join-Path $Root ".run"                                # pid files for stop-all.ps1 (outside logs\ on purpose)
+$OldPidDir = Join-Path $LogDir ".pids"                          # where older versions kept them
+$Runner = Join-Path $Root "tools\run_logged.py"                 # appends a service's output; recreates logs\ if deleted
+function Ensure-Dirs { New-Item -ItemType Directory -Force -Path $LogDir, $RunDir | Out-Null }   # recreate if deleted
+Ensure-Dirs
 $Utf8 = New-Object System.Text.UTF8Encoding $false              # UTF-8 without BOM for our own log lines
 
 if (-not $Services -or $Services.Count -eq 0) { $Services = @("agent", "backend", "frontend") }
@@ -56,7 +62,7 @@ function Ok($m) { Write-Host "  ok  $m" -ForegroundColor Green }
 function Warn($m) { Write-Host "  !!  $m" -ForegroundColor Yellow }
 function Info($m) { Write-Host "  ..  $m" }
 function Die($m) { Write-Host "  xx  $m" -ForegroundColor Red; exit 1 }
-function Append($file, $text) { [System.IO.File]::AppendAllText($file, $text, $Utf8) }
+function Append($file, $text) { Ensure-Dirs; [System.IO.File]::AppendAllText($file, $text, $Utf8) }   # logs\ may be gone
 
 # ----------------------------------------------------------------------------- .env
 function New-Secret {   # 43 random URL-safe characters
@@ -91,7 +97,10 @@ $BackendHost = E "BACKEND_HOST" "127.0.0.1"; $BackendPort = E "BACKEND_PORT" "80
 $FrontHost = E "FRONTEND_HOST" "127.0.0.1"; $FrontPort = E "FRONTEND_PORT" "3000"
 
 # ----------------------------------------------------------------------------- helpers
-function Read-Pid($name) { $f = Join-Path $PidDir "$name.pid"; if (Test-Path $f) { return [int](Get-Content $f) } return $null }
+function Read-Pid($name) {   # .run\<name>.pid, or logs\.pids\<name>.pid when an older start-all started it
+  foreach ($d in @($RunDir, $OldPidDir)) { $f = Join-Path $d "$name.pid"; if (Test-Path $f) { return [int](Get-Content $f) } }
+  return $null
+}
 function Pid-Alive($procId) { return ($procId -and (Get-Process -Id $procId -ErrorAction SilentlyContinue)) }
 function Http-Ok($url) {
   try { $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3; return ($r.StatusCode -ge 200 -and $r.StatusCode -lt 300) }
@@ -102,21 +111,27 @@ function Port-Busy($h, $p) {
   try { return $c.ConnectAsync($h, [int]$p).Wait(500) } catch { return $false } finally { $c.Dispose() }
 }
 function Rotate($name) {
-  $f = Join-Path $LogDir "$name.log"; $max = [int](E "LOG_MAX_MB" "20") * 1MB
+  Ensure-Dirs; $f = Join-Path $LogDir "$name.log"; $max = [int](E "LOG_MAX_MB" "20") * 1MB
   if ((Test-Path $f) -and ((Get-Item $f).Length -gt $max)) { Move-Item -Force $f "$f.1" }
 }
 function Banner($name) { Append (Join-Path $LogDir "$name.log") ("`r`n===== {0} {1} starting (start-all.ps1) =====`r`n" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $name) }
 
 function Run-Logged($name, $dir, $command) {   # run and wait; output appended to logs\<name>.log; returns exit code
-  $log = Join-Path $LogDir "$name.log"
+  Ensure-Dirs; $log = Join-Path $LogDir "$name.log"
   # ( ... ) groups "a && b" so the redirection covers both commands, not only the last one
   $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/s /c `"($command) >> `"$log`" 2>&1`"" -WorkingDirectory $dir -WindowStyle Hidden -Wait -PassThru
   return $p.ExitCode
 }
 function Start-Bg($name, $dir, $command) {    # start in a hidden window; output appended to logs\<name>.log
-  $log = Join-Path $LogDir "$name.log"
-  $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/s /c `"$command >> `"$log`" 2>&1`"" -WorkingDirectory $dir -WindowStyle Hidden -PassThru
-  Set-Content -Path (Join-Path $PidDir "$name.pid") -Value $p.Id   # cmd.exe pid; stop-all.ps1 kills its whole tree
+  Ensure-Dirs; $log = Join-Path $LogDir "$name.log"
+  if ($SysPy) {   # through the log runner: logs\ can be deleted while the service runs and comes back
+    $line = "$($SysPy -join ' ') `"$Runner`" `"$log`" -- $command"
+  } else {        # no Python (frontend started alone): plain redirection, recreated on the next start
+    $line = "$command >> `"$log`" 2>&1"
+  }
+  $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/s /c `"$line`"" -WorkingDirectory $dir -WindowStyle Hidden -PassThru
+  Set-Content -Path (Join-Path $RunDir "$name.pid") -Value $p.Id   # cmd.exe pid; stop-all.ps1 kills its whole tree
+  Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $OldPidDir "$name.pid"), (Join-Path $OldPidDir "$name.winpid")
 }
 function Wait-Healthy($name, $url, $secs) {
   $procId = Read-Pid $name
@@ -124,7 +139,7 @@ function Wait-Healthy($name, $url, $secs) {
     if (Http-Ok $url) { Ok ("{0,-9} is up   {1}" -f $name, $url); return }
     if (-not (Pid-Alive $procId)) {
       Warn "$name stopped while starting - last lines of logs\$name.log:"
-      Get-Content (Join-Path $LogDir "$name.log") -Tail 25 | ForEach-Object { "      $_" }
+      Get-Content (Join-Path $LogDir "$name.log") -Tail 25 -ErrorAction SilentlyContinue | ForEach-Object { "      $_" }
       Die "$name did not start"
     }
     Start-Sleep -Seconds 1
@@ -283,6 +298,7 @@ if ($Follow) {   # print new lines of every log until Ctrl+C, then stop everythi
         $f = Join-Path $LogDir "$s.log"
         if (-not (Test-Path $f)) { continue }
         $len = (Get-Item $f).Length
+        if ($len -lt $pos[$s]) { $pos[$s] = 0 }                    # deleted and recreated (or rotated): start over
         if ($len -gt $pos[$s]) {
           $fs = [System.IO.File]::Open($f, "Open", "Read", "ReadWrite")
           try { [void]$fs.Seek($pos[$s], "Begin"); $sr = New-Object System.IO.StreamReader($fs); Write-Host -NoNewline $sr.ReadToEnd() }

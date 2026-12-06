@@ -8,16 +8,22 @@ What each test proves
     test_background_response_finishes             wait=false: rows start "responding" and end "awaiting_approval"
     test_decision_body_is_validated               unknown verdicts and empty approvers are refused (422)
     test_knowledge_search                         /v1/knowledge/search ranks the MFA fatigue runbook first
+    test_deleted_data_dir_comes_back_while_running  ai/data deleted under a running service: the next request
+                                                  recreates it (files + vectors) before the route runs
+    test_background_check_recreates_without_requests  the FOLDER_CHECK_SECONDS thread does it with no request at all
+    test_lost_checkpoints_mark_paused_incidents   a deleted checkpoint database turns "awaiting_approval" into a
+                                                  clear error instead of an approval that can never run
 
 Covers
-    agent_api/main.py, agent_api/routes.py, agent_api/registry.py, agent_api/security.py
+    agent_api/main.py, agent_api/routes.py, agent_api/registry.py, agent_api/security.py, agent_api/datawatch.py
     (through FastAPI's TestClient - no server needed).
 """
+import shutil  # delete a data dir like the user would
 import time  # polling deadline
 
 from fastapi.testclient import TestClient  # calls the app in-process
 
-from agent_api import registry  # incident index
+from agent_api import datawatch, registry  # data check, incident index
 from agent_api.main import app  # the agent service
 
 client = TestClient(app)  # one in-process client for all tests
@@ -86,3 +92,60 @@ def test_knowledge_search():  # semantic search through the agent API
     # best match for an MFA fatigue query
     r = client.get("/v1/knowledge/search", params={"q": "MFA push bombing number matching", "k": 2}, headers=H)
     assert r.status_code == 200 and r.json()["results"][0]["id"].startswith("rb-password-spray-mfa-fatigue")  # right runbook
+
+
+def _private_data_dir(monkeypatch, tmp_path):
+    """A data dir for one test, seeded and embedded like a fresh start (the session's data dir stays untouched)."""
+    from core import reset_all  # caches
+    from core.bootstrap import ensure_ready  # seed + vectors
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))  # private folder
+    monkeypatch.setenv("VECTOR_DIR", str(tmp_path / "data" / "vectors"))  # vectors inside it
+    reset_all()  # re-read the env
+    ensure_ready()  # what start-up does
+    return tmp_path / "data"  # the folder the test deletes
+
+
+def test_deleted_data_dir_comes_back_while_running(monkeypatch, tmp_path):  # the next request repairs ai/data first
+    from core import reset_all  # caches
+    from core.bootstrap import missing  # completeness check
+
+    data = _private_data_dir(monkeypatch, tmp_path)  # running service with its data
+    try:  # always restore the caches below
+        shutil.rmtree(data)  # the user deletes ai/data; the service keeps running
+        r = client.get("/v1/knowledge/search", params={"q": "MFA push bombing number matching", "k": 1}, headers=H)  # a request
+        assert r.status_code == 200 and r.json()["results"][0]["id"].startswith("rb-password-spray-mfa-fatigue")  # served
+        assert missing() == [] and len(list((data / "knowledge").glob("*.md"))) == 10  # folder complete again
+    finally:
+        reset_all()  # caches
+
+
+def test_background_check_recreates_without_requests(monkeypatch, tmp_path):  # nobody calls the service
+    from core import reset_all  # caches
+    from core.bootstrap import missing  # completeness check
+
+    data = _private_data_dir(monkeypatch, tmp_path)  # running service with its data
+    datawatch.start(0.1)  # FOLDER_CHECK_SECONDS=0.1
+    try:  # always restore the caches below
+        shutil.rmtree(data)  # deleted
+        deadline = time.time() + 10  # generous for slow CI machines
+        while missing() and time.time() < deadline:  # wait for the background thread
+            time.sleep(0.05)  # short pause
+        assert missing() == [] and (data / "vectors" / "knowledge.json").exists()  # recreated without a request
+    finally:
+        datawatch.stop()  # end the thread
+        reset_all()  # caches
+
+
+def test_lost_checkpoints_mark_paused_incidents(monkeypatch):  # paused graphs lived in the deleted database
+    registry.reset()  # empty index
+    registry.register("b1", {"incident_id": "INC-paused"})  # one incident ...
+    registry._set("INC-paused", status="awaiting_approval")  # ... waiting for a human
+    registry.register("b1", {"incident_id": "INC-done"})  # and one that finished
+    registry._set("INC-done", status="closed")  # nothing pending
+    monkeypatch.setattr(datawatch, "heal", lambda: {"missing": ["checkpoints.sqlite"], "checkpoints_reset": True})  # db lost
+    datawatch.check()  # what the middleware / background thread run
+    assert registry.get("INC-paused")["status"] == "error"  # can no longer be approved ...
+    assert "checkpoints.sqlite was deleted" in registry.get("INC-paused")["error"]  # ... and the console says why
+    assert registry.get("INC-done")["status"] == "closed"  # finished incidents are untouched
+    registry.reset()  # clean up

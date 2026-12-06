@@ -165,25 +165,26 @@ Generated from the real import graph of the code: Python imports for `ai/` and `
 
 | File | Lines | Purpose | Uses (internal) | Used by |
 |---|---|---|---|---|
-| `ai/agent_api/__init__.py` | 9 | The HTTP layer of the AI agent service (ai/) | - | `agent_api/routes.py`, `tests/test_agent_api.py` |
+| `ai/agent_api/__init__.py` | 10 | The HTTP layer of the AI agent service (ai/) | - | `agent_api/datawatch.py`, `agent_api/main.py`, `agent_api/routes.py`, `tests/test_agent_api.py` |
 | `ai/agent_api/__main__.py` | 38 | `python -m agent_api` starts the agent service | `core/config.py`, `core/logs.py` | - |
-| `ai/agent_api/main.py` | 131 | The AI agent service (FastAPI app) that runs the LangGraph agents | `agent_api/routes.py`, `agent_api/security.py`, `core/bootstrap.py`, `core/config.py`, `core/logs.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `itdr/graph.py` | `tests/test_agent_api.py` |
-| `ai/agent_api/registry.py` | 142 | The agent service's list of incidents and their response threads | `core/config.py`, `itdr/graph.py` | `agent_api/routes.py`, `tests/test_agent_api.py` |
+| `ai/agent_api/datawatch.py` | 93 | Keep ai/data/ complete while the agent service runs | `agent_api/__init__.py`, `agent_api/registry.py`, `core/bootstrap.py` | `agent_api/main.py`, `tests/test_agent_api.py` |
+| `ai/agent_api/main.py` | 140 | The AI agent service (FastAPI app) that runs the LangGraph agents | `agent_api/__init__.py`, `agent_api/datawatch.py`, `agent_api/routes.py`, `agent_api/security.py`, `core/bootstrap.py`, `core/config.py`, `core/logs.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `itdr/graph.py` | `tests/test_agent_api.py` |
+| `ai/agent_api/registry.py` | 153 | The agent service's list of incidents and their response threads | `core/config.py`, `itdr/graph.py` | `agent_api/datawatch.py`, `agent_api/routes.py`, `tests/test_agent_api.py` |
 | `ai/agent_api/routes.py` | 110 | The agent service's /v1 API: detection, incidents, approvals, knowledge search | `agent_api/__init__.py`, `agent_api/registry.py`, `agent_api/security.py`, `itdr/graph.py`, `itdr/knowledge.py` | `agent_api/main.py` |
 | `ai/agent_api/security.py` | 49 | Only the backend may call the agent service | `core/config.py` | `agent_api/main.py`, `agent_api/routes.py` |
-| `ai/core/__init__.py` | 28 | The platform layer shared by the ITDR agents | `core/checkpoint.py`, `core/config.py`, `core/embeddings.py`, `core/llm.py`, `core/vectorstore/__init__.py` | `tests/conftest.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
+| `ai/core/__init__.py` | 29 | The platform layer shared by the ITDR agents | `core/checkpoint.py`, `core/config.py`, `core/embeddings.py`, `core/llm.py`, `core/vectorstore/__init__.py` | `tests/conftest.py`, `tests/test_agent_api.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
 | `ai/core/audit.py` | 128 | Append-only, hash-chained audit log (AUDIT_BACKEND=file|mongo) | `core/config.py`, `core/vectorstore/__init__.py` | `itdr/graph.py`, `scripts/demo.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
-| `ai/core/bootstrap.py` | 187 | Recreate ai/data/ from ai/seed/ and keep the knowledge vectors up to date | `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/vectorstore/__init__.py` | `agent_api/main.py`, `itdr/evaluate.py`, `scripts/demo.py`, `scripts/ingest_knowledge.py`, `tests/conftest.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
-| `ai/core/checkpoint.py` | 79 | LangGraph checkpointer factory: CHECKPOINTER=memory|sqlite|mongo | `core/config.py` | `core/__init__.py`, `itdr/graph.py`, `tests/test_itdr.py` |
+| `ai/core/bootstrap.py` | 296 | Recreate ai/data/ from ai/seed/ and keep the knowledge vectors up to date | `core/checkpoint.py`, `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/vectorstore/__init__.py` | `agent_api/datawatch.py`, `agent_api/main.py`, `itdr/evaluate.py`, `scripts/demo.py`, `scripts/ingest_knowledge.py`, `tests/conftest.py`, `tests/test_agent_api.py`, `tests/test_knowledge.py`, `tests/test_platform.py` |
+| `ai/core/checkpoint.py` | 91 | LangGraph checkpointer factory: CHECKPOINTER=memory|sqlite|mongo | `core/config.py` | `core/__init__.py`, `core/bootstrap.py`, `itdr/graph.py`, `tests/test_itdr.py`, `tests/test_platform.py` |
 | `ai/core/chunking.py` | 90 | Load markdown knowledge files and split them into retrievable chunks | - | `core/bootstrap.py`, `tests/test_platform.py` |
-| `ai/core/config.py` | 167 | Every setting of the AI agent service, read from environment variables and .env | - | `agent_api/__main__.py`, `agent_api/main.py`, `agent_api/registry.py`, `agent_api/security.py`, `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/checkpoint.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `itdr/evaluate.py`, `itdr/graph.py`, `itdr/knowledge.py`, `itdr/response.py`, `scripts/demo.py`, `scripts/doctor.py`, `tests/test_itdr.py`, `tests/test_platform.py` |
+| `ai/core/config.py` | 170 | Every setting of the AI agent service, read from environment variables and .env | - | `agent_api/__main__.py`, `agent_api/main.py`, `agent_api/registry.py`, `agent_api/security.py`, `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/checkpoint.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `itdr/evaluate.py`, `itdr/graph.py`, `itdr/knowledge.py`, `itdr/response.py`, `scripts/demo.py`, `scripts/doctor.py`, `tests/test_itdr.py`, `tests/test_platform.py` |
 | `ai/core/embeddings.py` | 175 | Embedding factory: switch with EMBEDDING_PROVIDER / EMBEDDING_MODEL / EMBEDDING_DIM | `core/config.py`, `core/text.py` | `core/__init__.py`, `core/bootstrap.py`, `core/vectorstore/__init__.py`, `core/vectorstore/retriever.py`, `itdr/knowledge.py`, `scripts/doctor.py`, `scripts/ingest_knowledge.py`, `tests/test_platform.py` |
 | `ai/core/guardrails.py` | 116 | Prompt-injection scanning and fencing of untrusted text | `core/config.py` | `itdr/correlation.py`, `tests/test_platform.py` |
 | `ai/core/llm.py` | 193 | Chat-model factory: switch the LLM with LLM_PROVIDER / LLM_MODEL / LLM_API_KEY in .env | `core/config.py` | `core/__init__.py`, `itdr/correlation.py`, `scripts/doctor.py`, `tests/test_platform.py` |
 | `ai/core/logs.py` | 53 | One log format for the agent service, including uvicorn's own messages | - | `agent_api/__main__.py`, `agent_api/main.py` |
 | `ai/core/telemetry.py` | 106 | Tracing spans and lightweight in-process metrics | `core/config.py` | `agent_api/main.py`, `itdr/correlation.py`, `itdr/graph.py`, `itdr/knowledge.py` |
 | `ai/core/text.py` | 91 | Small, dependency-free text helpers | - | `core/embeddings.py` |
-| `ai/core/vectorstore/__init__.py` | 70 | Vector store factory: VECTOR_BACKEND=json|mongo picks the implementation | `core/config.py`, `core/embeddings.py`, `core/vectorstore/base.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | `agent_api/main.py`, `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/vectorstore/retriever.py`, `itdr/knowledge.py`, `scripts/doctor.py`, `tests/test_platform.py` |
+| `ai/core/vectorstore/__init__.py` | 76 | Vector store factory: VECTOR_BACKEND=json|mongo picks the implementation | `core/config.py`, `core/embeddings.py`, `core/vectorstore/base.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | `agent_api/main.py`, `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/vectorstore/retriever.py`, `itdr/knowledge.py`, `scripts/doctor.py`, `tests/test_platform.py` |
 | `ai/core/vectorstore/base.py` | 126 | The vector store contract shared by the JSON and MongoDB backends | - | `core/vectorstore/__init__.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` |
 | `ai/core/vectorstore/json_store.py` | 179 | VECTOR_BACKEND=json: each collection is one plain JSON file in the repo | `core/vectorstore/base.py` | `core/vectorstore/__init__.py`, `tests/test_platform.py` |
 | `ai/core/vectorstore/mongo_store.py` | 180 | VECTOR_BACKEND=mongo: MongoDB collections with vector search | `core/vectorstore/base.py` | `core/vectorstore/__init__.py`, `tests/test_platform.py` |
@@ -193,7 +194,7 @@ Generated from the real import graph of the code: Python imports for `ai/` and `
 | `ai/itdr/detectors.py` | 271 | Anomaly agents: one deterministic detector per identity-attack signal | `itdr/generator.py`, `itdr/normalize.py` | `itdr/correlation.py`, `itdr/evaluate.py`, `itdr/graph.py`, `scripts/a6_scale.py`, `tests/test_itdr.py` |
 | `ai/itdr/evaluate.py` | 155 | A6 evaluation: detection quality, false positives, gating, latency, runbook retrieval | `core/bootstrap.py`, `core/config.py`, `itdr/detectors.py`, `itdr/graph.py` | `tests/test_itdr.py` |
 | `ai/itdr/generator.py` | 323 | Synthetic Entra ID + Okta telemetry for a ~200-user company, with labelled attack chains | - | `itdr/detectors.py`, `itdr/graph.py`, `scripts/a6_scale.py` |
-| `ai/itdr/graph.py` | 344 | The two LangGraph graphs that orchestrate every A6 agent | `core/audit.py`, `core/checkpoint.py`, `core/config.py`, `core/telemetry.py`, `itdr/correlation.py`, `itdr/detectors.py`, `itdr/generator.py`, `itdr/identity_graph.py`, `itdr/knowledge.py`, `itdr/normalize.py`, `itdr/response.py` | `agent_api/main.py`, `agent_api/registry.py`, `agent_api/routes.py`, `itdr/evaluate.py`, `scripts/demo.py`, `tests/test_itdr.py`, `tests/test_knowledge.py` |
+| `ai/itdr/graph.py` | 347 | The two LangGraph graphs that orchestrate every A6 agent | `core/audit.py`, `core/checkpoint.py`, `core/config.py`, `core/telemetry.py`, `itdr/correlation.py`, `itdr/detectors.py`, `itdr/generator.py`, `itdr/identity_graph.py`, `itdr/knowledge.py`, `itdr/normalize.py`, `itdr/response.py` | `agent_api/main.py`, `agent_api/registry.py`, `agent_api/routes.py`, `itdr/evaluate.py`, `scripts/demo.py`, `tests/test_itdr.py`, `tests/test_knowledge.py` |
 | `ai/itdr/identity_graph.py` | 113 | Graph builder + attack-path agent: "from this identity, what can an attacker reach?" | `itdr/normalize.py` | `itdr/graph.py` |
 | `ai/itdr/knowledge.py` | 143 | Knowledge agents backed by the vector store (VECTOR_BACKEND=json|mongo) | `core/config.py`, `core/embeddings.py`, `core/telemetry.py`, `core/vectorstore/__init__.py`, `core/vectorstore/retriever.py`, `itdr/correlation.py` | `agent_api/routes.py`, `itdr/graph.py`, `scripts/doctor.py`, `tests/test_knowledge.py` |
 | `ai/itdr/normalize.py` | 114 | Ingestion agent: Entra ID sign-in/audit + Okta System Log -> one Event schema | - | `itdr/correlation.py`, `itdr/detectors.py`, `itdr/graph.py`, `itdr/identity_graph.py`, `scripts/a6_scale.py`, `tests/test_itdr.py` |
@@ -203,11 +204,11 @@ Generated from the real import graph of the code: Python imports for `ai/` and `
 | `ai/scripts/demo.py` | 85 | End-to-end demo in the terminal (no curl needed; same in PowerShell and bash) | `core/audit.py`, `core/bootstrap.py`, `core/config.py`, `itdr/graph.py` | - |
 | `ai/scripts/doctor.py` | 71 | Check that the configured LLM, embeddings and vector store actually work | `core/config.py`, `core/embeddings.py`, `core/llm.py`, `core/vectorstore/__init__.py`, `itdr/knowledge.py` | - |
 | `ai/scripts/ingest_knowledge.py` | 54 | Command line for building the "knowledge" collection from data/knowledge/*.md | `core/bootstrap.py`, `core/embeddings.py` | - |
-| `ai/tests/conftest.py` | 50 | Shared pytest setup for the agent service: every test runs offline against a copy of data/ | `core/__init__.py`, `core/bootstrap.py` | - |
-| `ai/tests/test_agent_api.py` | 88 | The agent service's HTTP API (agent_api/), called the way the backend calls it | `agent_api/__init__.py`, `agent_api/main.py`, `agent_api/registry.py` | - |
+| `ai/tests/conftest.py` | 51 | Shared pytest setup for the agent service: every test runs offline against a copy of data/ | `core/__init__.py`, `core/bootstrap.py` | - |
+| `ai/tests/test_agent_api.py` | 151 | The agent service's HTTP API (agent_api/), called the way the backend calls it | `agent_api/__init__.py`, `agent_api/datawatch.py`, `agent_api/main.py`, `agent_api/registry.py`, `core/__init__.py`, `core/bootstrap.py` | - |
 | `ai/tests/test_itdr.py` | 168 | The ITDR agents end to end: quality gates, approvals, restart durability, forensics, injection | `core/checkpoint.py`, `core/config.py`, `itdr/__init__.py`, `itdr/correlation.py`, `itdr/detectors.py`, `itdr/evaluate.py`, `itdr/graph.py`, `itdr/normalize.py`, `itdr/response.py` | - |
 | `ai/tests/test_knowledge.py` | 102 | Knowledge agents on the vector store: runbook RAG, LangChain retriever, memory, fail-open | `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/vectorstore/retriever.py`, `itdr/correlation.py`, `itdr/graph.py`, `itdr/knowledge.py` | - |
-| `ai/tests/test_platform.py` | 240 | Platform tests: env switches, vector store backends, chunking, guardrails, audit | `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/vectorstore/__init__.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | - |
+| `ai/tests/test_platform.py` | 323 | Platform tests: env switches, vector store backends, chunking, guardrails, audit | `core/__init__.py`, `core/audit.py`, `core/bootstrap.py`, `core/checkpoint.py`, `core/chunking.py`, `core/config.py`, `core/embeddings.py`, `core/guardrails.py`, `core/llm.py`, `core/vectorstore/__init__.py`, `core/vectorstore/json_store.py`, `core/vectorstore/mongo_store.py` | - |
 
 ### backend/ - the API gateway
 
@@ -217,13 +218,14 @@ Generated from the real import graph of the code: Python imports for `ai/` and `
 | `backend/app/__main__.py` | 37 | `python -m app` starts the backend | `app/config.py`, `app/logs.py` | - |
 | `backend/app/agent_client.py` | 97 | The backend's HTTP client for the AI agent service | `app/config.py` | `app/main.py`, `app/routes.py`, `tests/conftest.py`, `tests/test_api.py` |
 | `backend/app/auth.py` | 144 | Authentication: every request becomes a Principal; only admins may detect or approve | `app/bootstrap.py`, `app/config.py` | `app/main.py`, `app/routes.py` |
-| `backend/app/bootstrap.py` | 82 | Recreate backend/data/ from backend/seed/ whenever it is missing | `app/config.py` | `app/auth.py`, `app/main.py` |
-| `backend/app/config.py` | 99 | Every setting of the backend (API gateway), read from environment variables and .env | - | `app/__main__.py`, `app/agent_client.py`, `app/auth.py`, `app/bootstrap.py`, `app/main.py`, `tests/conftest.py`, `tests/test_api.py` |
+| `backend/app/bootstrap.py` | 114 | Recreate backend/data/ from backend/seed/ whenever it is missing | `app/config.py` | `app/auth.py`, `app/datawatch.py`, `app/main.py`, `tests/test_api.py` |
+| `backend/app/config.py` | 102 | Every setting of the backend (API gateway), read from environment variables and .env | - | `app/__main__.py`, `app/agent_client.py`, `app/auth.py`, `app/bootstrap.py`, `app/main.py`, `tests/conftest.py`, `tests/test_api.py` |
+| `backend/app/datawatch.py` | 78 | Keep backend/data/ complete while the backend runs | `app/bootstrap.py` | `app/main.py`, `tests/test_api.py` |
 | `backend/app/logs.py` | 50 | One log format for the backend, including uvicorn's own messages | - | `app/__main__.py`, `app/main.py` |
-| `backend/app/main.py` | 136 | The backend: the public API that the Next.js frontend calls | `app/__init__.py`, `app/agent_client.py`, `app/auth.py`, `app/bootstrap.py`, `app/config.py`, `app/logs.py`, `app/routes.py` | `tests/test_api.py` |
+| `backend/app/main.py` | 143 | The backend: the public API that the Next.js frontend calls | `app/__init__.py`, `app/agent_client.py`, `app/auth.py`, `app/bootstrap.py`, `app/config.py`, `app/datawatch.py`, `app/logs.py`, `app/routes.py` | `tests/test_api.py` |
 | `backend/app/routes.py` | 92 | The public /a6 API: who may do what, then forward to the agent service | `app/__init__.py`, `app/agent_client.py`, `app/auth.py` | `app/main.py` |
-| `backend/tests/conftest.py` | 123 | Backend test setup: pinned settings and an in-process fake agent service | `app/__init__.py`, `app/agent_client.py`, `app/config.py` | - |
-| `backend/tests/test_api.py` | 136 | The backend: authentication, roles, forwarding to the agent, error translation | `app/__init__.py`, `app/agent_client.py`, `app/config.py`, `app/main.py` | - |
+| `backend/tests/conftest.py` | 124 | Backend test setup: pinned settings and an in-process fake agent service | `app/__init__.py`, `app/agent_client.py`, `app/config.py` | - |
+| `backend/tests/test_api.py` | 182 | The backend: authentication, roles, forwarding to the agent, error translation | `app/__init__.py`, `app/agent_client.py`, `app/bootstrap.py`, `app/config.py`, `app/datawatch.py`, `app/main.py` | - |
 
 ### frontend/ - the Next.js console
 
@@ -268,21 +270,25 @@ Also in `frontend/`: `app/globals.css` (the whole visual system: tokens and comp
 | `env/*.env` | Profiles (offline, ollama-json, ollama-mongo, openai, azure-openai, anthropic-ollama, lmstudio) | `env/apply.py` |
 | `env/apply.py` | Writes `.env` from `.env.example` + a profile, keeping secrets; `.env.bak` = previous file | `make env`, `tasks.ps1 env`, you |
 | `env/pick_ollama_models.py` | Chooses the Ollama models for a run: configured if pulled, else the best installed (measures the embedding size), else offline fallbacks | `start-all.sh`, `start-all.ps1` |
-| `start-all.sh`, `start-all.ps1` | First-run setup and start of agent -> backend -> frontend, health waits, logs appended to `logs/` | you, CI (e2e job) |
-| `stop-all.sh`, `stop-all.ps1` | Stop the services and their child processes | you, `start-all.* -f` on Ctrl+C |
-| `docs/LOGS.md` | What each log file holds and how to follow one request through all three (`logs/` itself is generated) | you |
+| `start-all.sh`, `start-all.ps1` | First-run setup and start of agent -> backend -> frontend through `tools/run_logged.py`, health waits, pid files in `.run/` | you, CI (e2e job) |
+| `stop-all.sh`, `stop-all.ps1` | Stop the services and their child processes (pid files from `.run/`, or `logs/.pids/` from an older start) | you, `start-all.* -f` on Ctrl+C |
+| `tools/run_logged.py` | Runs one service and appends its output to `logs/<name>.log`, opening the file per line: a deleted `logs/` comes back with the next line or within `FOLDER_CHECK_SECONDS`; rotation at `LOG_MAX_MB`; passes a stop on to the service (stdlib only) | `start-all.sh`, `start-all.ps1` |
+| `tools/tests/test_run_logged.py` | 5 tests of the runner with real processes: output + exit code, deleted folder recreated by the next line and by the periodic check, rotation, stop signal | `make test-tools`, `tasks.ps1 test`, CI (backend job) |
+| `docs/LOGS.md` | What each log file holds, how a deleted `logs/` comes back, and how to follow one request through all three (`logs/` itself is generated) | you |
 | `e2e/smoke.py` | End-to-end check of the running stack through the frontend (stdlib only) | CI, `make smoke`, you |
+| `e2e/recreate.py` | Deletes `logs/`, `ai/data/`, `backend/data/` on the running stack (only with `--yes`), waits for them to come back without a request, then checks detection, search and logging | CI, `make recreate`, you |
+| `.run/` | Generated: pid files (`<service>.pid`, `.winpid` under Git Bash) and the runner's own messages (`<service>.out`) | `stop-all.*`, `start-all.* --status` |
 | `ai/pyproject.toml`, `backend/pyproject.toml` | Each Python service's package, dependencies, extras, pytest and ruff settings | pip, pytest, `start-all.*`, Dockerfiles, CI |
 | `frontend/package.json` | Next.js 16, React 19, fonts; scripts `dev`, `build`, `start`, `lint`, `typecheck` | npm, `start-all.*`, CI |
 | `tasks.ps1`, `Makefile` | Task shortcuts (start, stop, status, logs, smoke, env, setup, test, ingest, doctor, demo, eval, scale, docker) | you |
 | `ai/Dockerfile`, `backend/Dockerfile`, `frontend/Dockerfile` | One image per service, non-root; the frontend uses Next.js standalone output | `docker-compose.yml` (profile app) |
 | `docker-compose.yml` | MongoDB with vector search, optional Ollama, and the three services (agent not published) | `make docker-up`, `tasks.ps1 mongo-up` |
-| `.github/workflows/ci.yml`, `.gitlab-ci.yml` | Jobs ai (3.10/3.12 + quality gate), backend, frontend (lint, types, build), e2e (start-all + smoke) | GitHub / GitLab |
-| `.gitignore`, `.gitattributes` | Keep secrets, logs, venvs, node_modules and runtime data out of git; LF line endings (`*.sh` must stay LF) | git |
+| `.github/workflows/ci.yml`, `.gitlab-ci.yml` | Jobs ai (3.10/3.12 + quality gate), backend (+ log runner tests), frontend (lint, types, build), e2e (start-all + smoke + recreate) | GitHub / GitLab |
+| `.gitignore`, `.gitattributes` | Keep secrets, `logs/`, `.run/`, `ai/data/`, `backend/data/`, venvs and node_modules out of git; LF line endings (`*.sh` must stay LF) | git |
 | `ai/seed/README.md`, `backend/seed/README.md` | What every file in the generated `data/` folders is; copied there as `data/README.md` | you |
 | `ai/seed/knowledge/*.md` | Runbooks, MITRE technique notes, approval policy (the RAG corpus), copied to `ai/data/knowledge/` | `ai/core/bootstrap.py` |
-| `ai/data/vectors/knowledge.json` | Prebuilt JSON vector collection (offline hash embeddings) | `ai/itdr/knowledge.py`, `ai/agent_api/main.py`, `ai/scripts/doctor.py` |
-| `backend/data/users.json` | Test users and roles for `AUTH_MODE=dev` | `backend/app/auth.py` |
+| `ai/data/vectors*/knowledge.json` | Generated JSON vector collection for the embedding model in use (not in git; rebuilt when missing) | `ai/itdr/knowledge.py`, `ai/agent_api/main.py`, `ai/scripts/doctor.py` |
+| `backend/seed/users.json` | Test users and roles for `AUTH_MODE=dev`, copied to `backend/data/users.json` | `backend/app/bootstrap.py`, `backend/app/auth.py` |
 
 ---
 
@@ -301,10 +307,13 @@ start-all.sh
  ├─ npm ci in frontend/                                        (only when package-lock.json changed)
  ├─ Ollama (LLM_PROVIDER or EMBEDDING_PROVIDER = ollama): env/pick_ollama_models.py -> configured models if pulled,
  │    else the best installed ones (or offline fallbacks), exported for this run only; .env unchanged
- ├─ agent:    ai/scripts/ingest_knowledge.py --if-needed -> python -m agent_api   >> logs/agent.log    wait /health
- ├─ backend:  python -m app                                                       >> logs/backend.log  wait /health
- └─ frontend: npm run dev (BACKEND_URL exported)                                  >> logs/frontend.log wait /login
+ ├─ agent:    ai/scripts/ingest_knowledge.py --if-needed, then
+ │            tools/run_logged.py logs/agent.log -- python -m agent_api              pid -> .run/agent.pid     wait /health
+ ├─ backend:  tools/run_logged.py logs/backend.log -- python -m app                  pid -> .run/backend.pid   wait /health
+ └─ frontend: tools/run_logged.py logs/frontend.log -- npm run dev (BACKEND_URL)     pid -> .run/frontend.pid  wait /login
 ```
+
+Each service runs as a child of `tools/run_logged.py` (same process group / process tree, so `stop-all.*` stops both). The runner appends the service's merged stdout + stderr to the log, opening the file for every line instead of keeping it open like `>> file` would: a deleted `logs/` is recreated with the next line (after a "was missing (deleted) - recreated" marker), a periodic check every `FOLDER_CHECK_SECONDS` recreates it while the service is quiet, and Windows can delete the folder while everything runs.
 
 Inside each Python service, the first `get_settings()` call builds the settings object:
 
@@ -340,7 +349,35 @@ ai/core/bootstrap.py: ensure_ready()
       └─ DATA_DIR/.ingest-state.json[key] = hash of the files          -> the next start skips the rebuild
 ```
 
-The backend does the same for its folder: `backend/app/bootstrap.py: ensure_data()` copies `backend/seed/users.json` and `README.md` into the folder of `USERS_FILE` (default `backend/data/`) at start-up and before every test-user lookup. `start-all.*` and `stop-all.*` recreate `logs/`.
+The backend does the same for its folder: `backend/app/bootstrap.py: ensure_data()` copies `backend/seed/users.json` and `README.md` into the folder of `USERS_FILE` (default `backend/data/`) at start-up and before every test-user lookup.
+
+#### While the services run: deleted folders come back by themselves
+
+Both Python services check their data folder continuously, not only at start-up - before every request, and on a background thread every `FOLDER_CHECK_SECONDS` (default 5):
+
+```text
+every request (agent_api/main.py, backend/app/main.py: request_context middleware, except /health)
+ └─ datawatch.needs_repair()          -> bootstrap.missing(): a few file-exists checks (~0.1 ms agent, ~0.02 ms backend)
+      └─ something missing: await run_in_threadpool(datawatch.check)   repaired BEFORE the route reads the folder
+every FOLDER_CHECK_SECONDS (thread "data-check", started in the lifespan hook, stopped at shutdown)
+ └─ datawatch.check()
+
+ai/agent_api/datawatch.py: check()
+ └─ ai/core/bootstrap.py: heal()      one repair at a time (_HEAL_LOCK); after a failure, next try in RETRY_SECONDS (30)
+      ├─ missing(): the whole folder, a seed file (README.md, knowledge/*.md), .seed-state.json, .ingest-state.json,
+      │             audit/, <VECTOR_DIR>/knowledge.json, the file of a cached collection that still has records
+      │             (incident_memory.json), checkpoints.sqlite (while the SQLite saver is in use)
+      ├─ vector file of a cached collection deleted -> core/vectorstore: reset_stores()   (deleted memory stays empty)
+      ├─ checkpoints.sqlite deleted                 -> core/checkpoint.py: reset_checkpointer(); new file after ensure_ready
+      │                                                itdr/graph.py: response_graph() recompiles for the new saver
+      ├─ ensure_ready()                             -> seed files copied, knowledge vectors re-embedded (as at start-up)
+      └─ returns {"missing", "seeded", "ingest", "checkpoints_reset"}; "data: ..." lines in logs/agent.log
+ └─ checkpoints_reset -> agent_api/registry.py: drop_paused(LOST)   incidents waiting for approval -> "error" + reason
+
+backend/app/datawatch.py: check() -> backend/app/bootstrap.py: heal() -> ensure_data()   (users.json, README.md)
+```
+
+On Windows a file that a process holds open cannot be deleted: deleting `ai/data/` while the agent runs leaves `checkpoints.sqlite` (and its `-wal`/`-shm`) in place and removes everything else, which is then recreated. The logs never block a delete (the runner does not keep them open). `e2e/recreate.py --yes` runs the whole scenario on a live stack.
 
 ### 4.3 Detection: the admin presses "Run detection"
 
@@ -597,6 +634,8 @@ All settings live in the one `.env` at the repository root. The agent service re
 | **Shared** | | | |
 | `ENV` | `local` | local, dev, staging, prod; dev tokens only in `local`; outside `local` the service token is mandatory | `backend/app/config.py`, `backend/app/auth.py`, `ai/core/config.py` |
 | `LOG_LEVEL` | `INFO` | Python logging level of the backend and the agent service | `backend/app/logs.py`, `ai/core/logs.py` |
+| `FOLDER_CHECK_SECONDS` | `5` | how often `ai/data/`, `backend/data/` and `logs/` are checked and recreated if deleted (they are also checked on every request / log line); `0` = no periodic check | `ai/agent_api/datawatch.py` (via `ai/core/config.py`), `backend/app/datawatch.py` (via `backend/app/config.py`), `tools/run_logged.py` |
+| `LOG_MAX_MB` | `20` | a log over this size is moved to `<name>.log.1` (at start and while running) | `start-all.*`, `tools/run_logged.py` |
 | **Services** | | | |
 | `FRONTEND_HOST` / `FRONTEND_PORT` | `127.0.0.1` / `3000` | where Next.js listens | `start-all.sh`, `start-all.ps1` |
 | `BACKEND_URL` | `http://127.0.0.1:8000` | where the frontend's `/api` proxy forwards | `frontend/app/api/[...path]/route.ts`, `frontend/instrumentation.ts` |
@@ -734,19 +773,21 @@ The frontend's TypeScript copies of these shapes (what the console reads) are in
 
 | Where | Run | Tests | Covers |
 |---|---|---|---|
-| `ai/tests/test_platform.py` | `cd ai && .venv/bin/python -m pytest -q` (37 tests, offline) | filter semantics, JSON vs Mongo parity, JSON file format, fingerprint mismatch, chunking, injection rules, audit tampering, config validation, every LLM provider class, deleted `data/` rebuilt from the seed, edits kept / seed updates applied, new knowledge files trigger a rebuild | `ai/core/*` |
+| `ai/tests/test_platform.py` | `cd ai && .venv/bin/python -m pytest -q` (43 tests, offline) | filter semantics, JSON vs Mongo parity, JSON file format, fingerprint mismatch, chunking, injection rules, audit tampering, config validation, every LLM provider class, deleted `data/` rebuilt from the seed, edits kept / seed updates applied, new knowledge files trigger a rebuild, `heal()` in a running process (files, vectors, incident memory, a new checkpoints.sqlite, retry after a failure) | `ai/core/*` |
 | `ai/tests/test_knowledge.py` | (same run) | right runbook first, retriever filters, narrative citations, incident memory, fail-open, MongoDB parity | `ai/itdr/knowledge.py`, `ai/core/vectorstore/*` |
 | `ai/tests/test_itdr.py` | (same run) | quality gates via `evaluate()`, interrupt/resume with silence = reject, restart durability (SQLite), parallel responses sharing one SQLite checkpointer, forensics ranking, log-field injection | `ai/itdr/*` |
-| `ai/tests/test_agent_api.py` | (same run) | probes without token, 401 without the service token, inline and background responses, approver recorded as sent by the backend, 409 on replay, 422 on bad bodies, search | `ai/agent_api/*` |
-| `backend/tests/test_api.py` | `cd backend && .venv/bin/python -m pytest -q` (9 tests) | 401 / 403 before the agent is called, service token + request id forwarded, user token not forwarded, approver from token, 409 / 404 pass-through, 503 / 502 / 504 mapping, token-mismatch hint, dev users, readiness, `data/` deleted while running is recreated | `backend/app/*` (fake agent through `httpx.ASGITransport`) |
+| `ai/tests/test_agent_api.py` | (same run) | probes without token, 401 without the service token, inline and background responses, approver recorded as sent by the backend, 409 on replay, 422 on bad bodies, search, `ai/data/` deleted under a running service is back before the next request is served and without any request (background check), paused incidents marked when their checkpoints are lost | `ai/agent_api/*` |
+| `backend/tests/test_api.py` | `cd backend && .venv/bin/python -m pytest -q` (11 tests) | 401 / 403 before the agent is called, service token + request id forwarded, user token not forwarded, approver from token, 409 / 404 pass-through, 503 / 502 / 504 mapping, token-mismatch hint, dev users, readiness, `data/` deleted while running is recreated by a sign-in, by any request, and by the background check | `backend/app/*` (fake agent through `httpx.ASGITransport`) |
+| `tools/tests/test_run_logged.py` | `backend/.venv/bin/python -m pytest -q tools/tests` (5 tests) | output and exit code passed through, a deleted `logs/` recreated by the next line and by the periodic check, rotation, a stop signal to the runner stops the service | `tools/run_logged.py` |
 | `frontend/` | `npm run lint && npm run typecheck && npm run build` | ESLint (React rules), strict TypeScript, a production build that also validates the Next.js 16 Cache Components rules | `frontend/*` |
 | `e2e/smoke.py` | `python e2e/smoke.py` against a running stack | sign-in list and tokens, readiness, 403 for read-only detection and approval, background responses finish, approver = token user, 409 replay, search, one request id in all three logs | the three services together |
+| `e2e/recreate.py` | `python e2e/recreate.py --yes` against a running stack | deletes `logs/`, `ai/data/`, `backend/data/`; all files back without a request; detection, search and logging work afterwards | the three services + the log runner |
 
 `ai/tests/conftest.py` and `backend/tests/conftest.py` pin their environment at import time, so the repository's `.env` (Ollama on this machine) never affects the tests and nothing is written to `ai/data/`.
 
 Evaluation: `cd ai && python -m itdr.evaluate` writes `ai/data/eval/a6_report.json` (incident F1, per-detector precision/recall, evasive recall, false positives per day on 30 clean days, time to first alert, containment latency, % of high-risk actions gated, runbook hit@k).
 
-CI (`.github/workflows/ci.yml`, `.gitlab-ci.yml`) has four jobs: **ai** (tests on Python 3.10 and 3.12, then fails if F1 < 0.9, false positives > 0.1/day, any high-risk action is ungated, or runbook hit@k < 1.0), **backend**, **frontend** (lint, types, build) and **e2e** (`./start-all.sh` with the offline defaults, `python e2e/smoke.py`, the three logs uploaded as an artifact).
+CI (`.github/workflows/ci.yml`, `.gitlab-ci.yml`) has four jobs: **ai** (tests on Python 3.10 and 3.12, then fails if F1 < 0.9, false positives > 0.1/day, any high-risk action is ungated, or runbook hit@k < 1.0), **backend** (with the log runner tests), **frontend** (lint, types, build) and **e2e** (`./start-all.sh` with the offline defaults, `python e2e/smoke.py`, `python e2e/recreate.py --yes`, the three logs uploaded as an artifact).
 
 ---
 
@@ -837,7 +878,10 @@ Replace the `else` branch in `IdentityActionExecutor.execute` (`ai/itdr/response
 | Console: "The backend is not reachable" | Backend stopped | `./start-all.sh backend`; read `logs/backend.log` |
 | Incident stays "Agents working" for minutes | The local LLM is slow (CPU-only), or stuck | Watch `logs/agent.log`; a smaller model (`qwen3:4b`, `llama3.1:8b`) or `AGENT_WORKERS=1` on small machines |
 | Incident shows "Response failed" | The response graph raised (LLM error, store error) | The message is on the page; the stack trace is in `logs/agent.log` under the same time |
-| I deleted `ai/data/`, `backend/data/` or `logs/` | Expected; they are generated | Run `./start-all.sh`: the folders come back with their seed data and the vectors are rebuilt (pending approvals, audit chain and incident memory in `ai/data/` start fresh) |
+| I deleted `ai/data/`, `backend/data/` or `logs/` | Expected; they are generated | Nothing to do: running services recreate them within `FOLDER_CHECK_SECONDS` (default 5) or with the next request / log line, a stopped stack at the next start. Seed data comes back and the vectors are re-embedded; pending approvals, audit chain and incident memory in `ai/data/` start fresh (`data:` lines in the logs say what was repaired) |
+| An incident shows "checkpoints.sqlite was deleted while this response waited for approval" | `ai/data/` (or its `checkpoints.sqlite`) was deleted while the incident was paused at the approval gate | Run detection again; the new run pauses in the new database |
+| Windows: deleting `ai/data/` while running leaves `checkpoints.sqlite` | Windows does not delete files that a process holds open | Expected; everything else is deleted and recreated. Stop the stack first to delete it too |
+| `stop-all` says "not running" but a port is still busy | `.run/` (the pid files) was deleted while the stack ran | Stop the processes by hand (Task Manager / `kill`); leave `.run/` alone while the stack runs |
 | `sqlite3.OperationalError: database is locked` in `logs/agent.log` | Two processes use `ai/data/checkpoints.sqlite` (a second agent service started by hand), or a version before the start-up fix | One agent at a time (`./start-all.sh --status`); the agent now opens SQLite once at start-up and waits up to 30 s for a lock |
 | Console says the incident is not known | The agent service restarted; its incident list is in memory | Run detection again; paused decisions still work with `CHECKPOINTER=sqlite` |
 | `EmbeddingMismatch: ... was built with embeddings ...` | Embedding settings changed since the collection was built | `./start-all.sh` rebuilds it; by hand `python -m scripts.ingest_knowledge --force` (inside `ai/`) |
@@ -936,9 +980,9 @@ Tests (`backend/tests/`) replace the agent with a small FastAPI app reached thro
 
 **One `.env`.** The root `.env` configures all three services; each ignores what is not its own. `start-all.*` create it from `.env.example` when it is missing and generate `AGENT_SERVICE_TOKEN` when it is empty. `python env/apply.py <profile>` switches provider profiles and keeps the machine's secrets (`.env.bak` holds the previous file). This machine's `.env` uses Ollama (`qwen3:8b`, `nomic-embed-text`), JSON vectors in `ai/data/vectors-ollama/`, and SQLite checkpoints.
 
-**Start order and health.** `start-all.sh` / `start-all.ps1` start the agent service, then the backend, then the frontend, and wait for each one's health URL (`/health`, `/health`, `/login`) before starting the next. If a process exits while starting, the script prints the end of its log and stops. Process ids are kept in `logs/.pids/`; `stop-all.*` end each service with its children (process group / `pgrep` tree on Linux and macOS, `taskkill /T` on Windows).
+**Start order and health.** `start-all.sh` / `start-all.ps1` start the agent service, then the backend, then the frontend, and wait for each one's health URL (`/health`, `/health`, `/login`) before starting the next. If a process exits while starting, the script prints the end of its log and stops. Each service runs under `tools/run_logged.py`; the process ids are kept in `.run/` (outside `logs/`, so deleting `logs/` never loses track of a service); `stop-all.*` end each runner with its service and children (process group / `pgrep` tree on Linux and macOS, `taskkill /T` on Windows), and still read `logs/.pids/` for a stack started by an older version.
 
-**Logs.** Output is appended, never truncated, to `logs/agent.log`, `logs/backend.log`, `logs/frontend.log`, with a `===== <time> <service> starting =====` line per start and a `stopped` line per stop; a file over `LOG_MAX_MB` is moved to `.log.1` at the next start. All three use the format `<time> <LEVEL> [<service>] <logger>: <message>`, and the request id links them:
+**Logs.** Output is appended, never truncated, to `logs/agent.log`, `logs/backend.log`, `logs/frontend.log`, with a `===== <time> <service> starting =====` line per start and a `stopped` line per stop; a file over `LOG_MAX_MB` is moved to `.log.1` (at start, and by the runner while running). All three use the format `<time> <LEVEL> [<service>] <logger>: <message>`, and the request id links them:
 
 ```text
 2026-12-06 11:02:13,095 INFO  [frontend] proxy: rid=7f3a9c01d2e4 POST /a6/detect 200 470.2ms
@@ -946,6 +990,6 @@ Tests (`backend/tests/`) replace the agent with a small FastAPI app reached thro
 2026-12-06 11:02:13,481 INFO  [agent] api: rid=7f3a9c01d2e4 POST /v1/detect 200 412.8ms
 ```
 
-**Generated folders.** `logs/`, `ai/data/` and `backend/data/` are not in git. Delete any of them and the next start recreates it: `logs/` by the start/stop scripts, `ai/data/` by `ai/core/bootstrap.py` from `ai/seed/` (then the vectors are rebuilt), `backend/data/` by `backend/app/bootstrap.py` from `backend/seed/` (also while running). Seed files you edited inside `data/` are kept; untouched ones follow the seed.
+**Generated folders.** `logs/`, `ai/data/` and `backend/data/` are not in git. Delete any of them at any time - also while the stack runs - and it comes back within `FOLDER_CHECK_SECONDS` (default 5) without a restart: `logs/` through `tools/run_logged.py` (with the next line, or by its periodic check), `ai/data/` by `ai/agent_api/datawatch.py` -> `ai/core/bootstrap.py: heal()` from `ai/seed/` (vectors re-embedded, a new `checkpoints.sqlite`), `backend/data/` by `backend/app/datawatch.py` -> `backend/app/bootstrap.py: heal()` from `backend/seed/` (section 4.2). A stopped stack recreates them at the next start. Seed files you edited inside `data/` are kept; untouched ones follow the seed.
 
 **Containers.** `docker compose --profile app up -d --build` runs the same three services from `ai/Dockerfile`, `backend/Dockerfile` and `frontend/Dockerfile` (Next.js standalone output); the agent publishes no port, and Ollama on the host is reached as `host.docker.internal`.

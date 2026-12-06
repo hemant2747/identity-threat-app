@@ -295,17 +295,20 @@ def build_response_graph(checkpointer: Any | None = None):
     return g.compile(checkpointer=checkpointer)  # compiled with the checkpointer: threads are persisted
 
 
-_RESP = None  # compiled response graph (built once per process)
+_RESP = None  # compiled response graph (built once per checkpointer)
+_RESP_SAVER = None  # the checkpointer _RESP was compiled with
 _RESP_LOCK = threading.Lock()  # the agent service's response pool starts several graphs at the same moment
 
 
 def response_graph():
-    """The compiled response graph with the configured checkpointer."""
-    global _RESP  # module-level cache
-    if _RESP is None:  # first call in this process
-        with _RESP_LOCK:  # one compile and one checkpointer, not one per thread
-            if _RESP is None:  # another thread may have compiled it while we waited
-                _RESP = build_response_graph(get_checkpointer())  # compile with the configured checkpointer
+    """The compiled response graph with the configured checkpointer (recompiled when the checkpointer changed:
+    core/bootstrap.py starts a new one when ai/data/checkpoints.sqlite was deleted)."""
+    global _RESP, _RESP_SAVER  # module-level cache
+    saver = get_checkpointer()  # cached per process: cheap
+    if _RESP is None or _RESP_SAVER is not saver:  # first call, or a new checkpointer
+        with _RESP_LOCK:  # one compile per checkpointer, not one per thread
+            if _RESP is None or _RESP_SAVER is not saver:  # another thread may have compiled it while we waited
+                _RESP, _RESP_SAVER = build_response_graph(saver), saver  # compile with this checkpointer
     return _RESP  # reuse
 
 

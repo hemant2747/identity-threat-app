@@ -1,9 +1,10 @@
 # backend/data/ - the backend's working data (safe to delete)
 
 This folder is **generated** from the committed seed `backend/seed/` by `backend/app/bootstrap.py`. Delete it at
-any time: the backend recreates it when it starts and again before it reads the test users, so it comes back even
-while the backend is running. A file you edited here (for example a test user you added) is never overwritten; a
-file you did not touch is updated when the seed changes.
+any time - also while the backend runs: the backend recreates it when it starts, and while running it checks it
+before every request and every `FOLDER_CHECK_SECONDS` (default 5, in `.env`; `backend/app/datawatch.py`), so it
+comes back within a few seconds even when nobody uses the backend. A file you edited here (for example a test user
+you added) is never overwritten; a file you did not touch is updated when the seed changes.
 
 | File | From | Read by | What it is |
 |---|---|---|---|

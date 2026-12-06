@@ -1,12 +1,22 @@
 # ai/data/ - the agent service's working data (safe to delete)
 
-This folder is **generated**. Delete it at any time (with the agent service stopped); the next start
-(`./start-all.sh`, `python -m agent_api`, or any `scripts.*` / `itdr.evaluate` command) recreates it:
+This folder is **generated**. Delete it at any time - also while the agent service runs. It comes back by itself:
+
+- **while the agent service runs**, it checks this folder before every request and every `FOLDER_CHECK_SECONDS`
+  (default 5, in `.env`) and recreates whatever is missing within a few seconds, without a restart
+  (`ai/agent_api/datawatch.py` -> `ai/core/bootstrap.py: heal()`);
+- **at every start** (`./start-all.sh`, `python -m agent_api`, or any `scripts.*` / `itdr.evaluate` command) the
+  same steps run before anything else.
+
+Either way:
 
 1. `ai/core/bootstrap.py: ensure_data()` copies the committed seed `ai/seed/` into `ai/data/`
    (this README and `knowledge/*.md`) and recreates the empty folders the agents write to.
 2. `ai/core/bootstrap.py: ensure_ready()` then rebuilds the knowledge vectors with the configured
    embedding model when they are missing, built by another model, or older than the knowledge files.
+3. While running, a deleted `checkpoints.sqlite` is replaced by a new, empty one; incidents that were waiting for
+   approval in the old one are marked as errors ("run detection again"). On Windows the open `checkpoints.sqlite`
+   cannot be deleted while the agent runs; everything else can.
 
 Your changes are safe: a seed file you edited in `data/` is never overwritten, and a file you added
 (a new runbook in `data/knowledge/`) is indexed at the next start. A seed file you did not touch is updated when

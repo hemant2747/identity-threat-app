@@ -10,10 +10,17 @@ What each test proves
     test_audit_chain_detects_tampering                 editing one audit line breaks verify()
     test_provider_switches_validate_at_startup         missing keys / URLs / bad backends fail at start-up
     test_model_factory_builds_every_provider           each LLM_PROVIDER builds the right LangChain class
+    test_deleted_data_dir_is_rebuilt_from_seed         ai/data deleted while stopped: the next start restores it all
+    test_seed_sync_keeps_edits_and_applies_updates     seed copies never overwrite your edits; untouched files update
+    test_knowledge_change_triggers_rebuild             a new runbook in data/knowledge is embedded at the next start
+    test_heal_restores_folder_while_running            ai/data deleted in a running process: missing() sees it, heal()
+                                                       restores files + vectors, deleted incident memory starts empty
+    test_heal_starts_a_new_checkpoint_database         checkpoints.sqlite deleted while open: a new one is created
+    test_failed_heal_waits_before_retrying             a failing repair is retried after RETRY_SECONDS, not per request
 
 Covers
     core/config.py, core/llm.py, core/embeddings.py, core/chunking.py, core/guardrails.py, core/audit.py,
-    core/vectorstore/base.py, json_store.py, mongo_store.py.
+    core/vectorstore/base.py, json_store.py, mongo_store.py, core/bootstrap.py, core/checkpoint.py.
 """
 import json  # inspect files written by the stores
 import shutil  # delete a data dir like the user would
@@ -182,7 +189,7 @@ def test_deleted_data_dir_is_rebuilt_from_seed(monkeypatch, tmp_path):  # delete
     from core.vectorstore import get_store  # to count chunks
 
     data = _private_data_dir(monkeypatch, tmp_path)  # empty, like after "rm -rf ai/data"
-    try:
+    try:  # always restore the caches below
         first = ensure_ready()  # what start-up runs
         seed_files = {p.relative_to(SEED).as_posix() for p in SEED.rglob("*") if p.is_file()}  # README + knowledge
         assert {n.removeprefix("restored ") for n in first["seeded"]} == seed_files  # every seed file copied
@@ -209,11 +216,11 @@ def test_seed_sync_keeps_edits_and_applies_updates(monkeypatch, tmp_path):  # ne
     (seed / "knowledge" / "a.md").write_text("A v1")  # will be edited by the "user"
     (seed / "knowledge" / "b.md").write_text("B v1")  # will be updated by a "git pull"
     monkeypatch.setattr(B, "SEED", seed)  # use the small seed
-    try:
+    try:  # always restore the caches below
         assert sorted(B.ensure_data()) == ["restored knowledge/a.md", "restored knowledge/b.md"]  # first copy
         (data / "knowledge" / "a.md").write_text("A edited by me")  # the user changes a runbook
         (seed / "knowledge" / "a.md").write_text("A v2")  # upstream changes both files
-        (seed / "knowledge" / "b.md").write_text("B v2")
+        (seed / "knowledge" / "b.md").write_text("B v2")  # (b.md was not edited by the user)
         notes = B.ensure_data()  # next start
         assert notes == ["updated knowledge/b.md from the seed"]  # only the untouched file is updated
         assert (data / "knowledge" / "a.md").read_text() == "A edited by me"  # the edit is kept
@@ -229,7 +236,7 @@ def test_knowledge_change_triggers_rebuild(monkeypatch, tmp_path):  # a new runb
     from core.bootstrap import ensure_ready, needs_ingest  # bootstrap under test
 
     data = _private_data_dir(monkeypatch, tmp_path)  # empty data dir
-    try:
+    try:  # always restore the caches below
         before = ensure_ready()["ingest"]["chunks"]  # first build
         (data / "knowledge" / "rb-my-runbook.md").write_text(  # the user adds a runbook
             "---\nid: rb-my-runbook\ntitle: My runbook\ntype: runbook\n---\n# Contain\nDisable the account.\n")
@@ -237,4 +244,80 @@ def test_knowledge_change_triggers_rebuild(monkeypatch, tmp_path):  # a new runb
         after = ensure_ready()["ingest"]["chunks"]  # rebuilt at the next start
         assert after > before  # the new chunks are in the vector store
     finally:
+        reset_all()  # caches
+
+
+def test_heal_restores_folder_while_running(monkeypatch, tmp_path):  # delete ai/data while the service runs
+    import core.bootstrap as B  # module under test
+    from core import reset_all  # caches
+    from core.embeddings import get_embeddings  # vectors for a memory record
+    from core.vectorstore import get_store  # collections
+
+    data = _private_data_dir(monkeypatch, tmp_path)  # empty data dir
+    try:  # always restore the caches below
+        B.ensure_ready()  # start-up
+        mem = get_store("incident_memory")  # a closed incident remembered in this process
+        mem.upsert([Record("INC-1", "aitm on frank", {"type": "incident"}, get_embeddings().embed_query("aitm"))])  # 1 record
+        assert B.missing() == [] and B.heal() is None  # complete: nothing to do
+
+        shutil.rmtree(data)  # the user deletes ai/data - no restart, caches still full
+        assert B.missing() == ["the whole folder"]  # noticed with a single check
+        fixed = B.heal()  # what the request middleware / background check runs
+        assert fixed and len(fixed["seeded"]) == len(B._seed_files()) and fixed["ingest"] != "skipped"  # all back
+        assert (data / "vectors" / "knowledge.json").exists() and get_store("knowledge").count() > 0  # re-embedded
+        assert get_store("incident_memory").count() == 0  # deleted memory stays deleted (not written back)
+        assert B.missing() == [] and B.heal() is None  # complete again
+
+        (data / "knowledge" / "rb-aitm-session-theft.md").unlink()  # one runbook deleted
+        assert B.missing() == ["knowledge/rb-aitm-session-theft.md"]  # exactly that one
+        assert B.heal()["seeded"] == ["restored knowledge/rb-aitm-session-theft.md"]  # only it comes back
+    finally:
+        reset_all()  # caches
+
+
+def test_heal_starts_a_new_checkpoint_database(monkeypatch, tmp_path):  # CHECKPOINTER=sqlite, file deleted while open
+    import core.bootstrap as B  # module under test
+    from core import reset_all  # caches
+    from core.checkpoint import get_checkpointer, sqlite_file  # saver in use
+
+    pytest.importorskip("langgraph.checkpoint.sqlite")  # [sqlite] extra
+    data = _private_data_dir(monkeypatch, tmp_path)  # empty data dir
+    monkeypatch.setenv("CHECKPOINTER", "sqlite")  # durable checkpoints in data/checkpoints.sqlite
+    reset_all()  # re-read the env
+    try:  # always restore the caches below
+        B.ensure_ready()  # start-up
+        old = get_checkpointer()  # opens data/checkpoints.sqlite
+        assert sqlite_file() == data / "checkpoints.sqlite" and sqlite_file().exists()  # watched file
+        for f in data.glob("checkpoints.sqlite*"):  # database + WAL files (Linux/macOS allow this while open)
+            f.unlink()  # the user deletes them
+        assert "checkpoints.sqlite" in B.missing()  # noticed
+        fixed = B.heal()  # repair
+        assert fixed["checkpoints_reset"] is True and (data / "checkpoints.sqlite").exists()  # a new database
+        assert get_checkpointer() is not old  # the response graph is recompiled with the new saver
+    finally:
+        reset_all()  # caches (and the CHECKPOINTER env var is restored by monkeypatch)
+
+
+def test_failed_heal_waits_before_retrying(monkeypatch, tmp_path):  # e.g. Ollama down while re-embedding
+    import core.bootstrap as B  # module under test
+    from core import reset_all  # caches
+
+    data = _private_data_dir(monkeypatch, tmp_path)  # empty data dir
+    try:  # always restore the caches below
+        B.ensure_ready()  # start-up
+        (data / ".ingest-state.json").unlink()  # forces a rebuild
+        real = B.ensure_ready  # keep the real one
+
+        def broken():  # the embedding provider is down
+            raise ConnectionError("ollama not running")  # what a down provider looks like
+
+        monkeypatch.setattr(B, "ensure_ready", broken)  # repair will fail
+        failed = B.heal()  # first try
+        assert failed["error"].startswith("ConnectionError") and B._retry_at > 0  # reported, retry scheduled
+        assert B.heal() is None and B.missing()  # still missing, but no new attempt on every request
+        monkeypatch.setattr(B, "ensure_ready", real)  # Ollama is back
+        B._retry_at = 0.0  # retry time reached (plain assignment: monkeypatch would restore the waiting time later)
+        assert B.heal()["ingest"] != "skipped" and B.missing() == []  # repaired
+    finally:
+        B._retry_at = 0.0  # never leave a waiting time behind for the next test
         reset_all()  # caches

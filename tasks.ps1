@@ -4,11 +4,12 @@
   Purpose : one short command per common job across the three services (ai\, backend\, frontend\).
   Outcome :
     .\tasks.ps1 start | stop | status | logs | smoke     # the whole stack (start-all.ps1 / stop-all.ps1)
+    .\tasks.ps1 recreate                                 # delete logs\ + data folders while running; check they return
     .\tasks.ps1 env ollama-json                          # switch .env to a profile from env\ (keeps secrets)
                                                          # profiles: offline | ollama-json | ollama-mongo | openai |
                                                          #           azure-openai | anthropic-ollama | lmstudio
     .\tasks.ps1 setup                                    # ai\.venv, backend\.venv, frontend\node_modules
-    .\tasks.ps1 test                                     # agent + backend tests, frontend lint/types/build
+    .\tasks.ps1 test                                     # agent, backend, log runner tests, frontend lint/types
     .\tasks.ps1 ingest | doctor | demo | eval | scale    # agent-service tools (run inside ai\)
     .\tasks.ps1 mongo-up | mongo-down | docker-up | docker-down
 
@@ -33,6 +34,7 @@ switch ($Task) {
   "status" { & .\start-all.ps1 -Status }                                # what is running
   "logs" { Get-Content logs\agent.log, logs\backend.log, logs\frontend.log -Tail 20 -Wait }   # follow (newest file first)
   "smoke" { SysPy e2e\smoke.py }                                        # end-to-end check of the running stack
+  "recreate" { SysPy e2e\recreate.py --yes }                            # deletes logs\, ai\data\, backend\data\; checks they return
   "env" {
     if (-not $Arg) { SysPy env\apply.py --list; break }                 # show the profiles
     SysPy env\apply.py $Arg                                             # .env = example + profile, secrets kept
@@ -48,6 +50,7 @@ switch ($Task) {
   "test" {
     Push-Location ai; & $aiPy -m pytest -q; $a = $LASTEXITCODE; Pop-Location
     Push-Location backend; & $bePy -m pytest -q; $b = $LASTEXITCODE; Pop-Location
+    & $bePy -m pytest -q tools\tests; $b += $LASTEXITCODE                 # the log runner (tools\run_logged.py)
     Push-Location frontend; npm.cmd run lint; $c = $LASTEXITCODE; npm.cmd run typecheck; $d = $LASTEXITCODE; Pop-Location
     if ($a + $b + $c + $d -ne 0) { Write-Host "some checks failed" -ForegroundColor Red; exit 1 }
   }
@@ -60,5 +63,5 @@ switch ($Task) {
   "mongo-down" { docker compose down }
   "docker-up" { docker compose --profile app up -d --build }                                 # whole stack in containers
   "docker-down" { docker compose --profile app down }
-  default { Get-Content $PSCommandPath -TotalCount 16 | Select-Object -Skip 1 }              # print the help block above
+  default { Get-Content $PSCommandPath -TotalCount 17 | Select-Object -Skip 1 }              # print the help block above
 }

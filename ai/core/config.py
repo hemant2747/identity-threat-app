@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     env: Literal["local", "dev", "staging", "prod"] = "local"  # dev tokens (/auth/dev-token) only work in "local"
     log_level: str = "INFO"  # Python logging level of the agent service (core/logs.py)
     data_dir: Path = ROOT / "data"  # knowledge markdown, audit log, sqlite checkpoints live here (ai/data)
+    # how often (seconds) the agent service checks that data_dir is complete and recreates it from ai/seed/ if it was
+    # deleted (agent_api/datawatch.py); it is also checked before every request. 0 = only at start-up and on requests
+    folder_check_seconds: float = 5.0
 
     # ------------------------------------------------------------------ chat model (core/llm.py)
     llm_provider: Literal["fake", "ollama", "openai", "azure_openai", "anthropic", "openai_compatible"] = "fake"

@@ -10,9 +10,12 @@ What each test proves
     test_dev_users_and_me                      sign-in list has no secrets; /auth/me shows roles and is_admin
     test_ready_includes_the_agent              /ready reports both services, never secrets
     test_knowledge_search_validates_input      too-short queries never reach the agent (422)
+    test_deleted_data_dir_is_recreated         backend/data deleted while running: sign-in still works
+    test_deleted_data_dir_comes_back_on_any_request  any request (not only a sign-in) copies it back first
+    test_background_check_recreates_data       the FOLDER_CHECK_SECONDS thread restores it with no request at all
 
 Covers
-    app/main.py, app/routes.py, app/auth.py, app/agent_client.py, app/config.py.
+    app/main.py, app/routes.py, app/auth.py, app/agent_client.py, app/config.py, app/bootstrap.py, app/datawatch.py.
 """
 import asyncio  # run the async client directly
 import json  # parse recorded bodies
@@ -124,7 +127,7 @@ def test_deleted_data_dir_is_recreated(monkeypatch, tmp_path):  # rm -rf backend
     data = tmp_path / "data"  # a private data folder for this test
     monkeypatch.setenv("USERS_FILE", str(data / "users.json"))  # point the backend at it
     get_settings.cache_clear()  # re-read env
-    try:
+    try:  # always restore the caches below
         assert client.get("/auth/dev-users").status_code == 200  # first use creates it from backend/seed/
         assert (data / "users.json").exists() and (data / "README.md").exists()  # folder has its data
         shutil.rmtree(data)  # deleted while the backend is running
@@ -132,5 +135,48 @@ def test_deleted_data_dir_is_recreated(monkeypatch, tmp_path):  # rm -rf backend
         assert {u["id"] for u in users} == {"frank", "hemant", "erin"}  # recreated with the test users
         assert client.post("/auth/dev-token?user=frank").status_code == 200  # and sign-in works
     finally:
+        monkeypatch.delenv("USERS_FILE")  # back to the default
+        get_settings.cache_clear()  # re-read env
+
+
+def test_deleted_data_dir_comes_back_on_any_request(monkeypatch, tmp_path):  # e.g. the console asking who is signed in
+    from app.bootstrap import missing  # completeness check
+    from app.config import get_settings  # settings cache
+
+    headers = _h("erin")  # signed in before the delete
+    data = tmp_path / "data"  # a private data folder for this test
+    monkeypatch.setenv("USERS_FILE", str(data / "users.json"))  # point the backend at it
+    get_settings.cache_clear()  # re-read env
+    try:  # always restore the caches below
+        client.get("/health")  # /health never repairs: the folder does not exist yet
+        assert not data.exists()  # still missing
+        assert client.get("/auth/me", headers=headers).json()["id"] == "erin"  # any other request ...
+        assert missing() == [] and (data / "users.json").exists()  # ... copied it back first
+    finally:
+        monkeypatch.delenv("USERS_FILE")  # back to the default
+        get_settings.cache_clear()  # re-read env
+
+
+def test_background_check_recreates_data(monkeypatch, tmp_path):  # nobody uses the backend
+    import shutil  # delete like the user would
+    import time  # polling
+
+    from app import datawatch  # background check
+    from app.bootstrap import ensure_data, missing  # seed copy, completeness check
+    from app.config import get_settings  # settings cache
+
+    data = tmp_path / "data"  # a private data folder for this test
+    monkeypatch.setenv("USERS_FILE", str(data / "users.json"))  # point the backend at it
+    get_settings.cache_clear()  # re-read env
+    ensure_data()  # start-up copy
+    datawatch.start(0.1)  # FOLDER_CHECK_SECONDS=0.1
+    try:  # always restore the caches below
+        shutil.rmtree(data)  # deleted
+        deadline = time.time() + 10  # generous for slow CI machines
+        while missing() and time.time() < deadline:  # wait for the background thread
+            time.sleep(0.05)  # short pause
+        assert missing() == [] and (data / "users.json").exists()  # recreated without a request
+    finally:
+        datawatch.stop()  # end the thread
         monkeypatch.delenv("USERS_FILE")  # back to the default
         get_settings.cache_clear()  # re-read env

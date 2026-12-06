@@ -32,17 +32,26 @@
 # Needs    : Python 3.10+, Node.js 20.9+, and Ollama when .env selects it (LLM_PROVIDER / EMBEDDING_PROVIDER).
 # Settings : .env at the repo root (FRONTEND_PORT, BACKEND_PORT, AGENT_PORT, ... see .env.example).
 #            Variables already set in your shell win over .env (same rule as the Python services).
-# Files    : logs/*.log (appended), logs/.pids/*.pid (process ids for stop-all.sh), ai/.venv, backend/.venv,
-#            frontend/node_modules. logs/, ai/data/ and backend/data/ are generated: delete any of them and the next
-#            start recreates it (ai/data/ from ai/seed/ with the knowledge vectors rebuilt, backend/data/ from backend/seed/).
+# Files    : logs/*.log (appended), .run/*.pid (process ids for stop-all.sh), ai/.venv, backend/.venv,
+#            frontend/node_modules.
+# Generated: logs/, ai/data/ and backend/data/ can be deleted at any time, also while the stack runs:
+#            logs/         each service runs through tools/run_logged.py, which recreates logs/ and its file with the
+#                          next line, or within FOLDER_CHECK_SECONDS (default 5) when the service is quiet;
+#            ai/data/      the agent service checks it on every request and every FOLDER_CHECK_SECONDS and recreates it
+#                          from ai/seed/ (knowledge vectors rebuilt) - ai/core/bootstrap.py, ai/agent_api/datawatch.py;
+#            backend/data/ the backend does the same from backend/seed/ - backend/app/bootstrap.py, app/datawatch.py.
 # =============================================================================
 set -uo pipefail   # unset variables are errors; a failing command in a pipe fails the pipe
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # repository root (folder of this script)
 cd "$ROOT" || exit 1
 LOG_DIR="$ROOT/logs"                                    # one log file per service
-PID_DIR="$LOG_DIR/.pids"                                # pid files read by stop-all.sh
-mkdir -p "$LOG_DIR" "$PID_DIR"                          # (re)created on every start - safe to delete when stopped
+RUN_DIR="$ROOT/.run"                                    # pid files read by stop-all.sh - outside logs/, so deleting
+                                                        # logs/ while the stack runs never loses track of a service
+OLD_PID_DIR="$LOG_DIR/.pids"                            # where older versions of these scripts kept the pid files
+RUNNER="$ROOT/tools/run_logged.py"                      # appends a service's output; recreates logs/ if deleted
+mkdir -p "$LOG_DIR" "$RUN_DIR"                          # (re)created on every start
+logf() { mkdir -p "$LOG_DIR"; printf '%s' "$LOG_DIR/$1.log"; }   # a service's log path; recreates logs/ first
 
 # ----------------------------------------------------------------------------- output helpers
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; N=$'\e[0m'; else B=""; G=""; R=""; Y=""; N=""; fi
@@ -61,7 +70,7 @@ for a in "$@"; do
     --skip-checks) CHECKS=0 ;;               # skip the Ollama check
     --status) STATUS=1 ;;                    # only report
     agent|backend|frontend) ONLY+=("$a") ;;  # subset of services
-    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,43p' "$0"; exit 0 ;;
     *) die "unknown option '$a' (try --help)" ;;
   esac
 done
@@ -108,7 +117,13 @@ load_env() {   # export KEY=VALUE lines of .env, unless already set in the shell
 
 # ----------------------------------------------------------------------------- process helpers
 pid_alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }          # is this pid running?
-read_pid()  { [ -f "$PID_DIR/$1.pid" ] && cat "$PID_DIR/$1.pid" 2>/dev/null; }   # stored pid of a service
+read_pid() {   # stored pid of a service: .run/, or logs/.pids/ when an older start-all started it
+  local f
+  for f in "$RUN_DIR/$1.pid" "$OLD_PID_DIR/$1.pid"; do
+    if [ -f "$f" ]; then cat "$f" 2>/dev/null; return 0; fi
+  done
+  return 1
+}
 
 http_ok() {   # 0 if the URL answers 2xx
   if command -v curl >/dev/null 2>&1; then curl -fsS -o /dev/null --max-time 3 "$1" 2>/dev/null
@@ -120,24 +135,33 @@ port_busy() {   # 0 if something already listens on host:port
 }
 
 rotate() {   # move a big log aside before appending
-  local f="$LOG_DIR/$1.log" max=$(( ${LOG_MAX_MB:-20} * 1024 * 1024 ))
+  local f max; f="$(logf "$1")"; max=$(( ${LOG_MAX_MB:-20} * 1024 * 1024 ))
   if [ -f "$f" ] && [ "$(wc -c < "$f")" -gt "$max" ]; then mv -f "$f" "$f.1"; fi
 }
 
 banner() {   # separator line at the top of each run in the log
-  printf '\n===== %s %s starting (start-all.sh) =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_DIR/$1.log"
+  printf '\n===== %s %s starting (start-all.sh) =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$(logf "$1")"
 }
 
 LAUNCH=""   # detach services from this terminal so closing it does not stop them
 if command -v setsid >/dev/null 2>&1; then LAUNCH="setsid"; elif command -v nohup >/dev/null 2>&1; then LAUNCH="nohup"; fi
 
 start_bg() {   # start_bg <name> <dir> <command...>: run in the background, append output to logs/<name>.log
-  local name="$1" dir="$2"; shift 2
-  local log="$LOG_DIR/$name.log"
-  ( cd "$dir" && exec $LAUNCH "$@" >> "$log" 2>&1 < /dev/null ) &   # exec: the pid is the service itself
+  local name="$1" dir="$2" log; shift 2
+  log="$(logf "$name")"; mkdir -p "$RUN_DIR"
+  if [ -n "$SYS_PY" ]; then
+    # through the log runner: it opens the log per line, so a deleted logs/ comes back with the next line (or within
+    # FOLDER_CHECK_SECONDS while the service is quiet). exec: the pid is the runner; the service is its child and
+    # shares its process group, so stop-all.sh stops both. The runner's own messages (if any) go to .run/<name>.out.
+    ( cd "$dir" && exec $LAUNCH $SYS_PY "$RUNNER" "$log" -- "$@" < /dev/null > "$RUN_DIR/$name.out" 2>&1 ) &
+  else
+    # no Python (frontend started alone): plain redirection; a deleted logs/ then comes back on the next start
+    ( cd "$dir" && exec $LAUNCH "$@" >> "$log" 2>&1 < /dev/null ) &
+  fi
   local pid=$!
-  echo "$pid" > "$PID_DIR/$name.pid"
-  if [ "$WINDOWS" = 1 ] && [ -r "/proc/$pid/winpid" ]; then cat "/proc/$pid/winpid" > "$PID_DIR/$name.winpid"; fi   # for taskkill
+  echo "$pid" > "$RUN_DIR/$name.pid"
+  rm -f "$OLD_PID_DIR/$name.pid" "$OLD_PID_DIR/$name.winpid" 2>/dev/null   # forget a pid file of an older version
+  if [ "$WINDOWS" = 1 ] && [ -r "/proc/$pid/winpid" ]; then cat "/proc/$pid/winpid" > "$RUN_DIR/$name.winpid"; fi   # for taskkill
 }
 
 wait_healthy() {   # wait_healthy <name> <url> <seconds>: until the URL answers, the process dies, or time runs out
@@ -147,7 +171,7 @@ wait_healthy() {   # wait_healthy <name> <url> <seconds>: until the URL answers,
     if http_ok "$url"; then ok "$(printf '%-9s' "$name") is up   $url"; return 0; fi
     if ! pid_alive "$pid"; then
       warn "$name stopped while starting - last lines of logs/$name.log:"
-      tail -n 25 "$LOG_DIR/$name.log" | sed 's/^/      /'
+      tail -n 25 "$LOG_DIR/$name.log" 2>/dev/null | sed 's/^/      /'
       return 1
     fi
     sleep 1
@@ -208,8 +232,8 @@ setup_python() {   # setup_python <service dir> <extras>
   if [ "$INSTALL" = 1 ] && [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
     local name; name="$( [ "$dir" = ai ] && echo agent || echo "$dir")"
     say "  ..  installing $dir dependencies (first run takes a few minutes; output in logs/$name.log)"
-    printf '\n===== %s installing %s[%s] =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$dir" "$extras" >> "$LOG_DIR/$name.log"
-    { "$py" -m pip install --upgrade pip && "$py" -m pip install -e "${dir}[${extras}]"; } >> "$LOG_DIR/$name.log" 2>&1 \
+    printf '\n===== %s installing %s[%s] =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$dir" "$extras" >> "$(logf "$name")"
+    { "$py" -m pip install --upgrade pip && "$py" -m pip install -e "${dir}[${extras}]"; } >> "$(logf "$name")" 2>&1 \
       || die "pip install failed for $dir - see logs/$name.log"
     echo "$want" > "$stamp"
     ok "$dir dependencies installed"
@@ -228,8 +252,8 @@ if wants frontend && [ "$INSTALL" = 1 ]; then
   stamp="frontend/node_modules/.a6-installed"; want="$(cksum < frontend/package-lock.json | cut -d' ' -f1)"
   if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
     say "  ..  installing frontend dependencies (npm ci; output in logs/frontend.log)"
-    printf '\n===== %s npm ci =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_DIR/frontend.log"
-    ( cd frontend && npm ci --no-audit --no-fund ) >> "$LOG_DIR/frontend.log" 2>&1 || die "npm ci failed - see logs/frontend.log"
+    printf '\n===== %s npm ci =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$(logf frontend)"
+    ( cd frontend && npm ci --no-audit --no-fund ) >> "$(logf frontend)" 2>&1 || die "npm ci failed - see logs/frontend.log"
     echo "$want" > "$stamp"
     ok "frontend dependencies installed"
   fi
@@ -263,7 +287,7 @@ if wants agent; then
     port_busy "${AGENT_HOST:-127.0.0.1}" "${AGENT_PORT:-8100}" && die "port ${AGENT_PORT:-8100} is already in use - stop that program or change AGENT_PORT (and AGENT_URL) in .env"
     rotate agent; banner agent
     say "  ..  knowledge base: checking vectors for ${EMBEDDING_PROVIDER:-hash}:${EMBEDDING_MODEL:-} (logs/agent.log)"
-    ( cd ai && "$(venv_py .)" -m scripts.ingest_knowledge --if-needed ) >> "$LOG_DIR/agent.log" 2>&1 \
+    ( cd ai && "$(venv_py .)" -m scripts.ingest_knowledge --if-needed ) >> "$(logf agent)" 2>&1 \
       || die "building the knowledge vectors failed - see the end of logs/agent.log"
     start_bg agent ai "$(venv_py .)" -m agent_api
     wait_healthy agent "http://${AGENT_HOST:-127.0.0.1}:${AGENT_PORT:-8100}/health" 60 || die "agent service did not start"
@@ -292,7 +316,7 @@ if wants frontend; then
     export NO_COLOR=1                                                             # plain text in logs/frontend.log
     if [ "$PROD" = 1 ]; then
       say "  ..  building the frontend (next build; output in logs/frontend.log)"
-      ( cd frontend && npm run build ) >> "$LOG_DIR/frontend.log" 2>&1 || die "next build failed - see logs/frontend.log"
+      ( cd frontend && npm run build ) >> "$(logf frontend)" 2>&1 || die "next build failed - see logs/frontend.log"
       start_bg frontend frontend npm run start -- --hostname "${FRONTEND_HOST:-127.0.0.1}" --port "${FRONTEND_PORT:-3000}"
     else
       start_bg frontend frontend npm run dev -- --hostname "${FRONTEND_HOST:-127.0.0.1}" --port "${FRONTEND_PORT:-3000}"
@@ -304,7 +328,7 @@ fi
 
 say ""
 say "${B}A6 is running.${N}  Open http://${FRONTEND_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}  (sign in as frank, hemant or erin)"
-say "  logs:   tail -f logs/agent.log logs/backend.log logs/frontend.log"
+say "  logs:   tail -F logs/agent.log logs/backend.log logs/frontend.log"
 say "  status: ./start-all.sh --status      stop: ./stop-all.sh"
 
 if [ "$FOLLOW" = 1 ]; then   # follow the logs; Ctrl+C stops everything that was started

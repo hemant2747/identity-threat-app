@@ -9,7 +9,9 @@ Purpose
 
     Cross-cutting concerns live here: request ids (the backend passes its x-request-id, so one id can be
     followed through logs/frontend.log, logs/backend.log and logs/agent.log), access logs, an error safety
-    net that never leaks stack traces, health/readiness probes and metrics.
+    net that never leaks stack traces, health/readiness probes and metrics - and keeping ai/data/ complete:
+    it is checked before every request and every FOLDER_CHECK_SECONDS, and recreated if it was deleted
+    (agent_api/datawatch.py).
 
 Outcome
     `python -m agent_api` (see agent_api/__main__.py) serves on AGENT_HOST:AGENT_PORT (127.0.0.1:8100):
@@ -24,7 +26,7 @@ Used by
 
 Uses
     core/config.py, core/logs.py, core/telemetry.py, core/vectorstore (readiness), agent_api/routes.py,
-    agent_api/security.py.
+    agent_api/security.py, agent_api/datawatch.py.
 """
 from __future__ import annotations  # postponed annotations
 
@@ -35,12 +37,14 @@ from contextlib import asynccontextmanager  # start-up hook
 
 from fastapi import Depends, FastAPI, Request  # app, dependencies, request object
 from fastapi.responses import JSONResponse  # explicit status codes
+from starlette.concurrency import run_in_threadpool  # run a blocking repair off the event loop
 
 from core.config import get_settings  # log level, backend description
 from core.logs import setup_logging  # one log format
 from core.telemetry import COUNTERS, incr, latency_summary, setup_tracing  # metrics and tracing
 from core.vectorstore import get_store  # readiness check of the knowledge collection
 
+from . import datawatch  # recreate ai/data/ while running
 from .security import require_service_token  # shared secret for /metrics
 
 log = logging.getLogger("api")  # logger "api"
@@ -48,7 +52,8 @@ log = logging.getLogger("api")  # logger "api"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Start-up: recreate ai/data/ if needed, then open the checkpointer and compile the response graph once."""
+    """Start-up: recreate ai/data/ if needed, open the checkpointer, compile the response graph once, and start the
+    background check of ai/data/. Shutdown: stop that check."""
     from core.bootstrap import ensure_ready  # seed data/ + knowledge vectors
     from itdr.graph import response_graph  # imported here: building it touches the configured checkpointer
 
@@ -63,7 +68,9 @@ async def lifespan(app: FastAPI):
         log.info("response graph ready (checkpointer: %s)", get_settings().checkpointer)  # visible in logs/agent.log
     except Exception:  # e.g. MongoDB down with CHECKPOINTER=mongo
         log.exception("could not prepare the response graph at start-up")  # full trace in logs/agent.log
+    datawatch.start(get_settings().folder_check_seconds)  # ai/data/ deleted while running -> back within seconds
     yield  # the service runs here
+    datawatch.stop()  # end the background check
 
 
 def create_app() -> FastAPI:
@@ -79,6 +86,8 @@ def create_app() -> FastAPI:
         """Request id, timing, error safety net and access log for every request."""
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]  # the backend's id, or a new one
         t0 = time.perf_counter()  # start timer
+        if request.url.path != "/health" and datawatch.needs_repair():  # ai/data/ (partly) deleted
+            await run_in_threadpool(datawatch.check)  # put it back before the route reads it (may re-embed)
         try:  # the route may raise
             resp = await call_next(request)  # run the route
         except Exception:  # never leak stack traces to callers

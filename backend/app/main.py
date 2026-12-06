@@ -6,7 +6,9 @@ Purpose
       * forwards the work to the AI agent service (app/agent_client.py) - it never runs the agents itself;
       * gives every request an id, passes it to the agent, and logs one access line per request with the user;
       * never leaks stack traces (generic 500 body with the request id);
-      * answers health/readiness probes, including whether the agent service is up and ready.
+      * answers health/readiness probes, including whether the agent service is up and ready;
+      * keeps backend/data/ complete: checked before every request and every FOLDER_CHECK_SECONDS, and copied
+        back from backend/seed/ if it was deleted (app/datawatch.py).
 
         frontend (Next.js :3000) -> backend (this, :8000) -> agent service (ai/, :8100)
 
@@ -25,7 +27,7 @@ Used by
     app/__main__.py (uvicorn), tests/test_api.py, backend/Dockerfile.
 
 Uses
-    app/config.py, app/logs.py, app/auth.py, app/agent_client.py, app/routes.py, FastAPI.
+    app/config.py, app/logs.py, app/auth.py, app/agent_client.py, app/routes.py, app/datawatch.py, FastAPI.
 """
 from __future__ import annotations  # postponed annotations
 
@@ -38,8 +40,9 @@ from contextlib import asynccontextmanager  # startup/shutdown
 from fastapi import Depends, FastAPI, Request  # app, dependencies, request object
 from fastapi.middleware.cors import CORSMiddleware  # browser origins
 from fastapi.responses import JSONResponse  # explicit status codes
+from starlette.concurrency import run_in_threadpool  # file copies off the event loop
 
-from . import agent_client  # calls to the agent service
+from . import agent_client, datawatch  # calls to the agent service; backend/data/ kept complete
 from .bootstrap import ensure_data  # backend/data/ from backend/seed/
 from .auth import Principal, dev_users, get_principal, mint_dev_token  # authentication
 from .config import get_settings  # settings
@@ -51,13 +54,15 @@ COUNTERS: Counter = Counter()  # http.<status> counts for /metrics
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Start-up and shutdown hooks."""
+    """Start-up and shutdown hooks (including the background check of backend/data/)."""
     s = get_settings()  # settings
     log.info("backend configured: %s", s.describe())  # where requests go (never secrets)
     if not s.agent_service_token:  # works only if the agent also has no token (ENV=local)
         # visible in logs/backend.log
         log.warning("AGENT_SERVICE_TOKEN is empty - set the same value for backend and agent in .env")
+    datawatch.start(s.folder_check_seconds)  # backend/data/ deleted while running -> back within seconds
     yield  # the app runs here
+    datawatch.stop()  # end the background check
     await agent_client.close()  # release pooled connections
 
 
@@ -79,6 +84,8 @@ def create_app() -> FastAPI:
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]  # the frontend's id, or a new one
         request.state.rid, request.state.user = rid, "-"  # routes read the id; set the user when authenticated
         t0 = time.perf_counter()  # start timer
+        if request.url.path != "/health" and datawatch.needs_repair():  # backend/data/ (partly) deleted
+            await run_in_threadpool(datawatch.check)  # copy it back before the route reads it
         try:  # the route may raise
             resp = await call_next(request)  # run the route
         except Exception:  # never leak stack traces

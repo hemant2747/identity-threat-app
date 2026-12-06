@@ -11,11 +11,13 @@ Purpose
 
 Outcome
     get_checkpointer() -> one saver object for this process; reset_checkpointer() forgets it.
+    sqlite_file()      -> path of the SQLite file the saver in use writes to (None for memory / mongo / not built yet);
+                          core/bootstrap.py checks it still exists, and starts a new file if ai/data/ was deleted.
     If the package for sqlite/mongo is missing, a warning is logged and the in-memory saver is used.
 
 Used by
     itdr/graph.py (response_graph() compiles the response graph with it), core/__init__.py (reset),
-    tests/test_itdr.py (restart-durability test).
+    core/bootstrap.py (heal: a deleted checkpoints.sqlite), tests/test_itdr.py (restart-durability test).
 
 Uses
     core/config.py; langgraph; optional langgraph-checkpoint-sqlite, langgraph-checkpoint-mongodb, pymongo.
@@ -24,11 +26,13 @@ from __future__ import annotations  # postponed annotations
 
 import logging  # warn when an optional package is missing
 import threading  # one saver per process, even when several threads ask at once
+from pathlib import Path  # the SQLite file
 
 from .config import get_settings  # CHECKPOINTER, DATA_DIR, MONGO_URI, MONGO_DB
 
 log = logging.getLogger(__name__)  # logger "core.checkpoint"
 _SAVER = None  # the cached saver for this process
+_SQLITE_FILE: Path | None = None  # data/checkpoints.sqlite while the cached saver is the SQLite one
 _LOCK = threading.Lock()  # the agent service's response threads may all ask for the saver at the same moment
 
 
@@ -46,6 +50,7 @@ def get_checkpointer():
 
 def _build():
     """Create the saver for CHECKPOINTER (called once, under _LOCK)."""
+    global _SQLITE_FILE  # remembered for sqlite_file()
     s = get_settings()  # read CHECKPOINTER and connection settings
     from langgraph.checkpoint.memory import InMemorySaver  # always available with langgraph
 
@@ -62,6 +67,7 @@ def _build():
             conn = sqlite3.connect(s.data_dir / "checkpoints.sqlite", check_same_thread=False, timeout=30)
             saver = SqliteSaver(conn)  # stores checkpoints in data/checkpoints.sqlite
             saver.setup()  # create tables / WAL mode now, in one thread, instead of on the first parallel request
+            _SQLITE_FILE = s.data_dir / "checkpoints.sqlite"  # the file to watch (core/bootstrap.py)
         elif s.checkpointer == "mongo":  # MongoDB
             from langgraph.checkpoint.mongodb import MongoDBSaver  # [mongo] extra
             from pymongo import MongoClient  # MongoDB driver
@@ -72,8 +78,14 @@ def _build():
     return saver  # cached by get_checkpointer()
 
 
+def sqlite_file() -> Path | None:
+    """The SQLite file the saver in use writes to, or None (in-memory / MongoDB saver, or none built yet)."""
+    return _SQLITE_FILE if _SAVER is not None else None  # only meaningful while a SQLite saver is cached
+
+
 def reset_checkpointer() -> None:
-    """Forget the cached saver (core.reset_all(); the restart test uses it to simulate a new process)."""
-    global _SAVER  # assign the module variable
+    """Forget the cached saver (core.reset_all(); the restart test; core/bootstrap.py after checkpoints.sqlite was
+    deleted). A response still running keeps the old saver until it finishes; the next one gets a new saver."""
+    global _SAVER, _SQLITE_FILE  # assign the module variables
     with _LOCK:  # not while another thread is building it
-        _SAVER = None  # rebuilt on next use
+        _SAVER, _SQLITE_FILE = None, None  # rebuilt on next use

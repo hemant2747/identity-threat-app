@@ -18,8 +18,8 @@ The repository holds three services, each in its own folder:
 
 | Folder | What it is | Language | Tests |
 |---|---|---|---|
-| [`ai/`](ai/README.md) | the agents: detection and response graphs, LLM and embedding factories, JSON / MongoDB vector store, knowledge base | Python 3.10+ | 37 (offline) |
-| [`backend/`](backend/README.md) | the public API: dev or Entra ID tokens, Admin role checks, forwards to the agent service | Python 3.10+ | 9 (fake agent) |
+| [`ai/`](ai/README.md) | the agents: detection and response graphs, LLM and embedding factories, JSON / MongoDB vector store, knowledge base | Python 3.10+ | 43 (offline) |
+| [`backend/`](backend/README.md) | the public API: dev or Entra ID tokens, Admin role checks, forwards to the agent service | Python 3.10+ | 11 (fake agent) |
 | [`frontend/`](frontend/README.md) | the console: incidents, evidence chain, approvals, knowledge search, system status | TypeScript, Next.js 16, React 19 | lint, types, build |
 
 Everything that matters is switchable from the one `.env` at the repository root:
@@ -62,6 +62,7 @@ On the first run the script creates `.env` (if missing) and a shared `AGENT_SERV
 | `./start-all.sh --prod` | frontend as a production build (`next build` + `next start`) |
 | `./stop-all.sh` | stop all three (whole process trees) |
 | `python e2e/smoke.py` | end-to-end check of the running stack, the way a browser uses it |
+| `python e2e/recreate.py --yes` | delete `logs/`, `ai/data/`, `backend/data/` while the stack runs and check they come back |
 
 PowerShell has the same switches: `.\start-all.ps1 -Follow`, `-Status`, `-Prod`, `.\stop-all.ps1`. (If scripts are blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.) The task runners wrap the same commands: `make start|stop|status|logs|smoke|test` and `.\tasks.ps1 start|stop|status|logs|smoke|test`.
 
@@ -70,19 +71,7 @@ PowerShell has the same switches: `.\start-all.ps1 -Follow`, `-Status`, `-Prod`,
 Each service appends to its own file in `logs/` ([docs/LOGS.md](docs/LOGS.md)); every start adds a `===== ... starting =====` line, every stop a `stopped` line.
 
 | File | Contents |
-|## Generated folders (safe to delete)
-
-`logs/`, `ai/data/` and `backend/data/` are not in git and rebuild themselves: delete any of them (best with the stack stopped) and the next `./start-all.sh` recreates it.
-
-| Folder | Recreated by | With |
-|---|---|---|
-| `logs/` | `start-all.*`, `stop-all.*` | an empty folder; each service appends to its log from then on |
-| `ai/data/` | `ai/core/bootstrap.py` (start-all, agent start-up, demo, evaluate) | `README.md` and `knowledge/*.md` from `ai/seed/`, then the knowledge vectors rebuilt with the embedding model in use |
-| `backend/data/` | `backend/app/bootstrap.py` (backend start-up, and before every test-user lookup) | `users.json` and `README.md` from `backend/seed/` - even while the backend is running |
-
-Edits are kept: a seed file you changed in `data/` is never overwritten, and a runbook you add to `ai/data/knowledge/` is indexed at the next start. Runtime state does not come back: deleting `ai/data/` also drops pending approvals (`checkpoints.sqlite`), the audit chain and the memory of past incidents.
-
----|---|
+|---|---|
 | `logs/agent.log` | knowledge ingestion, one line per request, agent and LLM errors with stack traces |
 | `logs/backend.log` | one line per request **with the signed-in user**, agent-call failures |
 | `logs/frontend.log` | Next.js start, page requests, one line per `/api` call, server errors, browser console errors (dev) |
@@ -95,6 +84,22 @@ logs/frontend.log: ... INFO  [frontend] proxy: rid=7f3a9c01d2e4 POST /a6/detect 
 logs/backend.log:  ... INFO  [backend] api: rid=7f3a9c01d2e4 user=frank POST /a6/detect 200 455.1ms
 logs/agent.log:    ... INFO  [agent] api: rid=7f3a9c01d2e4 POST /v1/detect 200 412.8ms
 ```
+
+## Generated folders (safe to delete, also while running)
+
+`logs/`, `ai/data/` and `backend/data/` are not in git and rebuild themselves. Delete any of them at any time: while the stack runs it comes back within a few seconds, without a restart (each one is checked continuously, not only at start-up); a stopped stack recreates it at the next start.
+
+| Folder | Checked by | When | Comes back with |
+|---|---|---|---|
+| `logs/` | `tools/run_logged.py` (every service runs through it) | with every log line, and every `FOLDER_CHECK_SECONDS` | the folder and one file per service; the first line of a recreated file says so |
+| `ai/data/` | `ai/core/bootstrap.py`, `ai/agent_api/datawatch.py` | at start-up, before every request to the agent, and every `FOLDER_CHECK_SECONDS` | `README.md` and `knowledge/*.md` from `ai/seed/`, the knowledge vectors re-embedded with the model in use, `audit/`, a new `checkpoints.sqlite` |
+| `backend/data/` | `backend/app/bootstrap.py`, `backend/app/datawatch.py` | at start-up, before every request to the backend, and every `FOLDER_CHECK_SECONDS` | `users.json` and `README.md` from `backend/seed/` |
+
+`FOLDER_CHECK_SECONDS` is in `.env` (default 5; 0 turns the periodic check off, the per-request and per-line checks stay). What was repaired is logged with a `data:` line in `logs/agent.log` / `logs/backend.log`.
+
+Edits are kept: a seed file you changed in `data/` is never overwritten, and a runbook you add to `ai/data/knowledge/` is indexed at the next start. Runtime state does not come back: deleting `ai/data/` drops the audit chain, the memory of past incidents and approvals that were still pending (those incidents turn to "error" with the reason, so nobody approves something that can no longer run). On Windows the agent's open `checkpoints.sqlite` cannot be deleted while the agent runs - Windows refuses to delete files in use - but everything around it is deleted and recreated. `.run/` holds the process ids `stop-all` needs: leave it alone while the stack runs.
+
+Try it on the running stack: `python e2e/recreate.py --yes` deletes all three folders, waits for them to come back without sending a request, then checks that detection, search and logging still work.
 
 ---
 
@@ -193,11 +198,13 @@ Interactive docs: http://127.0.0.1:8000/docs (backend) and http://127.0.0.1:8100
 
 ```bash
 make test                         # or .\tasks.ps1 test - every service
-cd ai && .venv/bin/python -m pytest -q        # 37 tests: detection, interrupt/resume, restart durability, injection,
+cd ai && .venv/bin/python -m pytest -q        # 43 tests: detection, interrupt/resume, restart durability, injection,
                                               #   both vector backends, every LLM switch, the agent HTTP API, data/ rebuild
-cd backend && .venv/bin/python -m pytest -q   # 9 tests: auth, roles, approver from token, error mapping, request ids, data/ rebuild
+cd backend && .venv/bin/python -m pytest -q   # 11 tests: auth, roles, approver from token, error mapping, request ids, data/ rebuild
+backend/.venv/bin/python -m pytest -q tools/tests   # 5 tests: the log runner (recreated logs/, rotation, stop signals)
 cd frontend && npm run lint && npm run typecheck && npm run build
 python e2e/smoke.py               # the whole running stack, through the frontend
+python e2e/recreate.py --yes      # delete the generated folders while it runs; they come back
 cd ai && .venv/bin/python -m itdr.evaluate    # incident F1, false positives per day, evasive variants, gating, hit@k
 ```
 
@@ -210,15 +217,18 @@ Offline results on the synthetic tenant: 4/4 attack chains (incident F1 1.0), 0 
 env/                    profiles + apply.py (switch .env, keep secrets)
 start-all.sh/.ps1       start agent -> backend -> frontend, logs appended to logs/
 stop-all.sh/.ps1        stop them
-logs/                   generated: agent.log, backend.log, frontend.log (docs/LOGS.md); safe to delete
+tools/run_logged.py     runs each service and appends its output to logs/ (recreates logs/ if deleted)
+logs/                   generated: agent.log, backend.log, frontend.log (docs/LOGS.md); safe to delete any time
+.run/                   generated: pid files of the running services (stop-all reads them)
 e2e/smoke.py            end-to-end check through the frontend
+e2e/recreate.py         deletes the generated folders on the running stack and checks they come back
 ai/                     AI agent service (Python)        -> ai/README.md
   agent_api/              FastAPI app: /v1 routes, background response pool, service-token check
   core/                   config, LLM + embedding factories, vector stores, guardrails, audit, checkpoints, logs
   itdr/                   the A6 agents: generator, detectors, correlation, knowledge, response, graphs, evaluate
   scripts/                ingest_knowledge, doctor, demo, a6_scale
   seed/                   committed knowledge base (copied into data/ at start) -> ai/seed/README.md
-  data/                   generated: knowledge copy, JSON vectors, audit, checkpoints (safe to delete)
+  data/                   generated: knowledge copy, JSON vectors, audit, checkpoints (safe to delete any time)
   tests/                  offline test suite
 backend/                API gateway (Python)             -> backend/README.md
   app/                    FastAPI app, auth, routes, agent client, config, logs

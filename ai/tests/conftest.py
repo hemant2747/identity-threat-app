@@ -34,6 +34,7 @@ os.environ.update({  # real env vars win over .env, so this pins the offline pro
     "VECTOR_BACKEND": "json", "CHECKPOINTER": "memory", "AUDIT_BACKEND": "file",
     "ITDR_MEMORY": "true", "ITDR_DRY_RUN": "true", "DATA_DIR": str(DATA), "VECTOR_DIR": str(DATA / "vectors"),
     "AGENT_SERVICE_TOKEN": "test-service-token", "LOG_LEVEL": "WARNING",  # agent_api: shared secret, quiet logs
+    "FOLDER_CHECK_SECONDS": "0",  # no background data check unless a test starts one (requests still check)
 })
 
 

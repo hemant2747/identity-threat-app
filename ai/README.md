@@ -33,15 +33,17 @@ Interactive docs: http://127.0.0.1:8100/docs.
 
 ```text
 agent_api/   HTTP layer: main.py (app, middleware, probes), routes.py (/v1), registry.py (incident index,
-             background pool, atomic decisions), security.py (service token), __main__.py (start command)
-core/        config.py (settings), bootstrap.py (data/ from seed/ + vector rebuild), llm.py, embeddings.py,
+             background pool, atomic decisions), security.py (service token), datawatch.py (keeps data/ complete
+             while running), __main__.py (start command)
+core/        config.py (settings), bootstrap.py (data/ from seed/ + vector rebuild; missing()/heal()), llm.py, embeddings.py,
              vectorstore/ (json_store, mongo_store, retriever),
              checkpoint.py, audit.py, guardrails.py, chunking.py, text.py, telemetry.py, logs.py
 itdr/        generator, normalize, detectors, identity_graph, correlation, knowledge, response, graph, evaluate
 scripts/     ingest_knowledge (--force / --if-needed), doctor, demo, a6_scale
 seed/        committed knowledge base (knowledge/*.md) + the data README, copied into data/ at start
-data/        generated (safe to delete): knowledge copy, vectors*/, audit, eval, checkpoints - core/bootstrap.py
-tests/       37 offline tests (conftest pins a fake LLM, hash embeddings, JSON vectors, a temp data dir)
+data/        generated (safe to delete, also while running): knowledge copy, vectors*/, audit, eval, checkpoints.
+             Checked before every request and every FOLDER_CHECK_SECONDS (default 5) and recreated - agent_api/datawatch.py
+tests/       43 offline tests (conftest pins a fake LLM, hash embeddings, JSON vectors, a temp data dir)
 ```
 
 ## Tools

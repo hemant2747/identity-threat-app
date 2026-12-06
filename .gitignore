@@ -9,13 +9,15 @@
 ai/.env
 backend/.env
 
-# ---- generated folders: safe to delete, recreated automatically on the next start
-# logs/          start-all.* / stop-all.* create it; one appended log per service (docs/LOGS.md)
-# ai/data/       recreated from ai/seed/ (knowledge markdown) + vectors rebuilt (ai/core/bootstrap.py)
-# backend/data/  recreated from backend/seed/ (test users) (backend/app/bootstrap.py)
+# ---- generated folders: safe to delete at any time, also while the stack runs - they come back by themselves
+# logs/          one appended log per service; tools/run_logged.py recreates it with the next line (docs/LOGS.md)
+# ai/data/       recreated from ai/seed/ (knowledge markdown) + vectors rebuilt (ai/core/bootstrap.py, agent_api/datawatch.py)
+# backend/data/  recreated from backend/seed/ (test users) (backend/app/bootstrap.py, app/datawatch.py)
+# .run/          pid files of the running services (start-all.* / stop-all.*) - keep it while the stack runs
 logs/
 ai/data/
 backend/data/
+.run/
 
 # ---- python build and cache artefacts (ai/.venv, backend/.venv)
 __pycache__/

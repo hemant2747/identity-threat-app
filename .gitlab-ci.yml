@@ -29,6 +29,7 @@ backend:
     - cd backend
     - pip install -e ".[dev]"                      # FastAPI, httpx, PyJWT, pytest
     - pytest -q                                    # fake agent in-process
+    - python -m pytest -q ../tools/tests           # the log runner start-all uses (tools/run_logged.py)
 
 frontend:
   stage: test
@@ -47,6 +48,7 @@ e2e:
   script:
     - ./start-all.sh                               # offline .env + token, installs, starts all three
     - python e2e/smoke.py                          # the browser path, end to end
+    - python e2e/recreate.py --yes                 # generated folders deleted while running come back
   after_script:
     - ./stop-all.sh
   artifacts: {when: always, paths: ["logs/*.log"]}

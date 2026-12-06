@@ -1,8 +1,8 @@
 """core/bootstrap.py - recreate ai/data/ from ai/seed/ and keep the knowledge vectors up to date.
 
 Purpose
-    ai/data/ is a working folder: you can delete it at any time. Everything in it is either copied from the
-    committed seed (ai/seed/) or generated from it:
+    ai/data/ is a working folder: you can delete it at any time - also while the agent service runs. Everything in
+    it is either copied from the committed seed (ai/seed/) or generated from it:
 
         ai/seed/README.md            -> ai/data/README.md
         ai/seed/knowledge/*.md       -> ai/data/knowledge/*.md      (the RAG corpus; add your own files here)
@@ -20,22 +20,39 @@ Purpose
     the knowledge markdown changed since the last build (DATA_DIR/.ingest-state.json keeps a hash of the files
     per vector backend + location + embedding fingerprint).
 
+    While the service runs, missing() and heal() keep the folder complete. missing() is cheap (a few file-exists
+    checks), so the agent service calls it before every request and every FOLDER_CHECK_SECONDS
+    (agent_api/datawatch.py). When something is gone, heal() puts it back:
+        seed files (README, knowledge/*.md), .seed-state.json  -> copied again (ensure_data)
+        vectors*/knowledge.json, .ingest-state.json            -> re-embedded (ingest); collections whose file was
+                                                                  deleted (incident memory) start empty
+        checkpoints.sqlite (CHECKPOINTER=sqlite)               -> a new, empty database; responses that were
+                                                                  paused in the deleted one cannot be resumed
+        audit/                                                 -> recreated; the next entry starts a new chain
+    (On Windows the open checkpoints.sqlite cannot be deleted while the service runs; everything else can.)
+    A repair that fails (e.g. Ollama down while re-embedding) is retried after RETRY_SECONDS, not on every request.
+
 Outcome
     ensure_data()      -> list of notes ("restored knowledge/rb-aitm-session-theft.md", ...)
     needs_ingest()     -> None, or the reason the vectors must be rebuilt
     ingest(force)      -> summary dict of a build
     ensure_ready()     -> {"seeded": [...], "ingest": "skipped" | summary}   (both steps; what start-up calls)
+    missing()          -> [] when ai/data/ is complete, else what is gone (["knowledge/rb-aitm-session-theft.md", ...])
+    heal()             -> None when nothing was missing, else {"missing", "seeded", "ingest", "checkpoints_reset"}
+                          (or {"missing", "error", "checkpoints_reset"} when the repair failed)
 
 Used by
-    agent_api/main.py (start-up), scripts/ingest_knowledge.py (CLI, run by start-all before the agent starts),
-    scripts/demo.py, itdr/evaluate.py, tests/conftest.py, ai/Dockerfile (through the ingest CLI).
+    agent_api/main.py (start-up), agent_api/datawatch.py (heal before requests and in the background),
+    scripts/ingest_knowledge.py (CLI, run by start-all before the agent starts), scripts/demo.py, itdr/evaluate.py,
+    tests/conftest.py, ai/Dockerfile (through the ingest CLI).
 
 Uses
     core/config.py (DATA_DIR, VECTOR_BACKEND, VECTOR_DIR, MONGO_DB), core/chunking.py, core/embeddings.py,
-    core/vectorstore/ (store factory).
+    core/vectorstore/ (store factory, cached stores), core/checkpoint.py (the SQLite file in use).
 
 Tested by
-    tests/test_platform.py (test_deleted_data_dir_is_rebuilt_from_seed, test_seed_sync_keeps_edits_and_applies_updates).
+    tests/test_platform.py (test_deleted_data_dir_is_rebuilt_from_seed, test_seed_sync_keeps_edits_and_applies_updates,
+    test_heal_*), tests/test_agent_api.py (test_deleted_data_dir_comes_back_while_running).
 """
 from __future__ import annotations  # postponed annotations
 
@@ -45,18 +62,23 @@ import logging  # notes in logs/agent.log
 import os  # atomic replace
 import shutil  # copy seed files
 import threading  # one bootstrap at a time
-import time  # embedding duration
+import time  # embedding duration, retry time
+from functools import lru_cache  # seed file list
 from pathlib import Path  # file-system paths
 
+from .checkpoint import get_checkpointer, reset_checkpointer, sqlite_file  # the SQLite file in use
 from .chunking import chunk_markdown, load_markdown  # markdown -> chunks
 from .config import ROOT, get_settings  # ai/ folder, DATA_DIR, VECTOR_* settings
 from .embeddings import fingerprint, get_embeddings  # embedding model and its fingerprint
-from .vectorstore import EmbeddingMismatch, Record, get_store  # store factory
+from .vectorstore import EmbeddingMismatch, Record, cached_stores, get_store, reset_stores  # store factory and cache
 
 log = logging.getLogger(__name__)  # logger "core.bootstrap"
 SEED = ROOT / "seed"  # committed source of ai/data/
 KNOWLEDGE = "knowledge"  # collection with runbooks / technique notes / policy
 _LOCK = threading.Lock()  # the API start-up and a script must not seed the same folder at once
+_HEAL_LOCK = threading.Lock()  # one repair at a time (several requests and the background check may notice at once)
+RETRY_SECONDS = 30.0  # after a failed repair, wait this long before trying again (not on every request)
+_retry_at = 0.0  # time.monotonic() before which heal() does not try again
 
 
 def _sha(path: Path) -> str:
@@ -186,3 +208,89 @@ def ensure_ready() -> dict:
         return {"seeded": seeded, "ingest": "skipped", "fingerprint": fingerprint()}  # quick path
     log.info("knowledge vectors: rebuilding (%s)", reason)  # visible in logs/agent.log
     return {"seeded": seeded, "ingest": ingest(force=True), "reason": reason}  # rebuilt
+
+
+# --------------------------------------------------------------------------- while the service runs
+@lru_cache(maxsize=8)  # listing the seed folder on every request would cost more than all the other checks together
+def _seed_list(seed: str, stamp: tuple) -> tuple[str, ...]:
+    """Seed files below `seed`; `stamp` (folder modification times) changes when files are added or removed."""
+    root = Path(seed)  # ai/seed
+    return tuple(sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()))  # "knowledge/x.md"
+
+
+def _seed_files() -> list[str]:
+    """Relative paths of the seed files that belong in DATA_DIR (README.md, knowledge/*.md)."""
+    stamp = tuple(d.stat().st_mtime_ns for d in (SEED, SEED / "knowledge") if d.is_dir())  # two stat calls
+    return list(_seed_list(str(SEED), stamp))  # cached until the seed folders change
+
+
+def _stale_stores() -> list[str]:
+    """Cached JSON collections whose file was deleted: their records only exist in this process's memory now."""
+    out = []  # collection names
+    for name, store in cached_stores().items():  # stores built so far in this process
+        path = getattr(store, "path", None)  # JSON stores have a file; MongoDB stores do not
+        if path is not None and not Path(path).exists() and store.count() > 0:  # file gone, memory still full
+            out.append(name)  # e.g. "incident_memory"
+    return out  # [] in the normal case
+
+
+def _where() -> str:
+    """DATA_DIR for log lines: "ai/data" when it is inside the repository, else the full path."""
+    data = Path(get_settings().data_dir)  # configured folder
+    try:  # relative to the repository root
+        return Path(os.path.relpath(data, ROOT.parent)).as_posix()  # e.g. "ai/data"
+    except ValueError:  # Windows: another drive
+        return str(data)  # full path
+
+
+def missing() -> list[str]:
+    """What should be in DATA_DIR but is not; [] when it is complete. Only file-exists checks - cheap enough to run
+    before every request of the agent service."""
+    s = get_settings()  # current configuration
+    data = Path(s.data_dir)  # ai/data unless DATA_DIR says otherwise
+    if not data.is_dir():  # the whole folder was deleted
+        return ["the whole folder"]  # nothing else to check
+    gone = [rel for rel in _seed_files() if not (data / rel).exists()]  # README.md, knowledge/*.md
+    gone += [n for n in (".seed-state.json", ".ingest-state.json", "audit") if not (data / n).exists()]  # bookkeeping
+    vectors = Path(s.vector_dir)  # data/vectors (or vectors-<model> with a profile)
+    if s.vector_backend == "json" and not (vectors / f"{KNOWLEDGE}.json").exists():  # the RAG corpus file
+        gone.append(f"{vectors.name}/{KNOWLEDGE}.json")  # must be re-embedded
+    gone += [f"{vectors.name}/{n}.json" for n in _stale_stores() if n != KNOWLEDGE]  # e.g. incident_memory.json
+    db = sqlite_file()  # checkpoints.sqlite while CHECKPOINTER=sqlite is in use
+    if db is not None and not db.exists():  # deleted while the service runs (Linux/macOS)
+        gone.append(db.name)  # a new database is needed
+    return gone  # [] = complete
+
+
+def heal() -> dict | None:
+    """Recreate whatever missing() reports. None when nothing was missing (or a failed repair waits for its retry
+    time). Safe to call from several threads: one repairs, the others find nothing missing afterwards."""
+    global _retry_at  # set after a failure
+    if time.monotonic() < _retry_at or not missing():  # waiting after a failure, or nothing to do (the usual case)
+        return None  # quick path
+    with _HEAL_LOCK:  # one repair at a time
+        gone = missing()  # again: another thread may have repaired it while we waited for the lock
+        if not gone:  # it did
+            return None  # nothing left to do
+        shown = ", ".join(gone[:6]) + (f" (+{len(gone) - 6} more)" if len(gone) > 6 else "")  # short list for the log
+        log.warning("data: missing in %s: %s - recreating", _where(), shown)  # logs/agent.log
+        new_db = False  # whether a new checkpoint database was started
+        try:  # re-embedding may fail (Ollama stopped), the disk may be full
+            if _stale_stores():  # vector files deleted: drop the in-memory copies
+                reset_stores()  # next get_store() reads the (missing) files: deleted collections start empty
+            db = sqlite_file()  # SQLite checkpoint file in use
+            if db is not None and not db.exists():  # deleted
+                reset_checkpointer()  # forget the saver that writes into the deleted file
+                new_db = True  # paused responses in it are lost (agent_api/datawatch.py tells the registry)
+            ready = ensure_ready()  # seed files + knowledge vectors
+            if new_db:  # create checkpoints.sqlite now, not on the next response
+                get_checkpointer()  # opens data/checkpoints.sqlite and creates its tables
+        except Exception as exc:  # keep the service running; try again later
+            _retry_at = time.monotonic() + RETRY_SECONDS  # not on every request
+            log.exception("data: could not recreate %s completely; next try in %.0f s", _where(), RETRY_SECONDS)  # trace
+            return {"missing": gone, "error": f"{type(exc).__name__}: {exc}", "checkpoints_reset": new_db}  # report
+        _retry_at = 0.0  # success: no waiting
+        log.info("data: %s repaired - %d file(s) from ai/seed/, knowledge vectors %s%s", _where(),
+                 len(ready["seeded"]), "up to date" if ready["ingest"] == "skipped" else "rebuilt",
+                 ", new checkpoints.sqlite" if new_db else "")  # one summary line in logs/agent.log
+        return {"missing": gone, **ready, "checkpoints_reset": new_db}  # what was done

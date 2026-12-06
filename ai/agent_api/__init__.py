@@ -5,5 +5,6 @@ Modules
     routes.py     /v1 routes: detect, incidents, decision, knowledge search
     registry.py   in-memory incident index + background response graphs
     security.py   X-Service-Token check (only the backend may call this service)
+    datawatch.py  recreates ai/data/ while running (checked before every request and every FOLDER_CHECK_SECONDS)
     __main__.py   start command (uvicorn with host/port/log format from the settings)
 """

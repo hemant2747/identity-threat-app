@@ -2,9 +2,10 @@
 # GitHub Actions CI - runs on every push and pull request
 # Purpose : prove each service works on its own, and the three work together:
 #             ai        agent-service tests on Python 3.10 and 3.12 + the evaluation quality gate
-#             backend   backend tests (auth, roles, forwarding) against an in-process fake agent
+#             backend   backend tests (auth, roles, forwarding) against an in-process fake agent; log runner tests
 #             frontend  lint, type check and production build of the Next.js app
-#             e2e       start-all.sh (offline profile) + e2e/smoke.py through the frontend; logs kept as an artifact
+#             e2e       start-all.sh (offline profile) + e2e/smoke.py through the frontend, then e2e/recreate.py
+#                       (logs/ and the data folders deleted while running come back); logs kept as an artifact
 # Outcome : fails the build if a test fails, if F1 < 0.9, false positives > 0.1/day, any high-risk action is
 #           ungated, the runbook retrieval misses, the frontend does not build, or the stack does not work end to end.
 # Mirrors : .gitlab-ci.yml (same jobs for GitLab)
@@ -44,6 +45,7 @@ jobs:
         with: {python-version: "3.12", cache: pip, cache-dependency-path: backend/pyproject.toml}
       - run: pip install -e ".[dev]"               # FastAPI, httpx, PyJWT, pytest
       - run: pytest -q                             # fake agent in-process: no AI libraries needed
+      - run: python -m pytest -q ../tools/tests    # the log runner start-all uses (tools/run_logged.py)
 
   frontend:
     runs-on: ubuntu-latest
@@ -69,6 +71,7 @@ jobs:
         with: {node-version: "22"}
       - run: ./start-all.sh                        # creates .env (offline defaults) + token, installs, starts all three
       - run: python e2e/smoke.py                   # sign-in, detection, approvals, replay, search, log tracing
+      - run: python e2e/recreate.py --yes          # delete logs/, ai/data/, backend/data/ while running; they come back
       - if: always()
         run: ./stop-all.sh
       - if: always()

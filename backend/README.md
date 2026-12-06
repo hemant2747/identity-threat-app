@@ -19,7 +19,7 @@ Paths in this folder's code comments (`app/...`, `data/...`) are relative to `ba
 ```bash
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # Windows: .venv\Scripts\pip
 .venv/bin/python -m app                                      # serve on BACKEND_HOST:BACKEND_PORT (add --reload while coding)
-.venv/bin/python -m pytest -q                                # 9 tests against an in-process fake agent
+.venv/bin/python -m pytest -q                                # 11 tests against an in-process fake agent
 ```
 
 Settings come from the repository's `.env` (an optional `backend/.env` overrides it): `BACKEND_HOST`, `BACKEND_PORT`, `AGENT_URL`, `AGENT_SERVICE_TOKEN`, `AGENT_TIMEOUT_S`, `AUTH_MODE`, `JWT_SECRET`, `ENTRA_TENANT_ID`, `ENTRA_AUDIENCE`, `CORS_ORIGINS`. Logs go to stderr; `start-all.*` append them to `../logs/backend.log`, one line per request with the user.
@@ -35,6 +35,7 @@ app/config.py         settings
 app/logs.py           log format ([backend] tag, shared with uvicorn)
 app/__main__.py       start command (python -m app)
 app/bootstrap.py      recreates data/ from seed/ when it is missing (start-up and before reading users)
+app/datawatch.py      keeps data/ complete while running: checked before every request and every FOLDER_CHECK_SECONDS
 seed/users.json       test users (frank and hemant: Admin; erin: read-only), copied to data/users.json
 tests/                conftest.py (fake agent over httpx.ASGITransport) and test_api.py
 ```

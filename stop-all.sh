@@ -2,8 +2,9 @@
 # =============================================================================
 # stop-all.sh - stop the services started by start-all.sh
 #
-# Purpose : read logs/.pids/<service>.pid and stop each service together with its child processes
-#           (npm -> node -> next workers; uvicorn), politely first (TERM, up to 10 s), then forcefully.
+# Purpose : read .run/<service>.pid and stop each service together with its child processes
+#           (log runner -> npm -> node -> next workers; log runner -> uvicorn), politely first (TERM, up to 10 s),
+#           then forcefully. Pid files of a run started by an older start-all (logs/.pids/) are read too.
 #           Stops in reverse dependency order: frontend, backend, agent. Writes a "stopped" line into each
 #           service's log so the appended history shows where a run ended.
 # Usage   : ./stop-all.sh                 stop everything
@@ -14,9 +15,9 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # repository root
-LOG_DIR="$ROOT/logs"                                    # logs and pid files
-PID_DIR="$LOG_DIR/.pids"
-mkdir -p "$PID_DIR"                                     # logs/ may have been deleted: recreate it
+LOG_DIR="$ROOT/logs"                                    # one log per service
+RUN_DIR="$ROOT/.run"                                    # pid files written by start-all.sh
+OLD_PID_DIR="$LOG_DIR/.pids"                            # where older versions kept them
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;; *) WINDOWS=0 ;; esac
 
 SERVICES=("$@")
@@ -28,13 +29,14 @@ descendants() {   # every child, grandchild ... of a pid (Linux/macOS)
 }
 
 stop_one() {
-  local s="$1" pid tree i
-  pid="$(cat "$PID_DIR/$s.pid" 2>/dev/null)"
+  local s="$1" pid tree i dir="$RUN_DIR"
+  [ -f "$RUN_DIR/$s.pid" ] || dir="$OLD_PID_DIR"           # started by an older start-all.sh
+  pid="$(cat "$dir/$s.pid" 2>/dev/null)"
   if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-    printf '  --  %-9s not running\n' "$s"; rm -f "$PID_DIR/$s.pid" "$PID_DIR/$s.winpid"; return
+    printf '  --  %-9s not running\n' "$s"; rm -f "$dir/$s.pid" "$dir/$s.winpid"; return
   fi
-  if [ "$WINDOWS" = 1 ] && [ -f "$PID_DIR/$s.winpid" ]; then
-    taskkill //F //T //PID "$(cat "$PID_DIR/$s.winpid")" >/dev/null 2>&1   # whole Windows process tree
+  if [ "$WINDOWS" = 1 ] && [ -f "$dir/$s.winpid" ]; then
+    taskkill //F //T //PID "$(cat "$dir/$s.winpid")" >/dev/null 2>&1   # whole Windows process tree
   else
     tree="$(descendants "$pid") $pid"                     # children first, then the service
     kill -TERM -- "-$pid" 2>/dev/null                      # process group (started with setsid on Linux)
@@ -42,8 +44,9 @@ stop_one() {
     for (( i = 0; i < 20; i++ )); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
     kill -KILL $tree 2>/dev/null                           # anything still alive after 10 s
   fi
+  mkdir -p "$LOG_DIR"                                      # logs/ may have been deleted: recreate it
   printf '===== %s %s stopped (stop-all.sh) =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$s" >> "$LOG_DIR/$s.log"
-  rm -f "$PID_DIR/$s.pid" "$PID_DIR/$s.winpid"
+  rm -f "$dir/$s.pid" "$dir/$s.winpid" "$RUN_DIR/$s.out"
   printf '  ok  %-9s stopped (pid %s)\n' "$s" "$pid"
 }
 
