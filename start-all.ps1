@@ -110,6 +110,11 @@ function Port-Busy($h, $p) {
   $c = New-Object System.Net.Sockets.TcpClient
   try { return $c.ConnectAsync($h, [int]$p).Wait(500) } catch { return $false } finally { $c.Dispose() }
 }
+function Busy-Msg($port, $setting) {   # what to do when a port is taken
+  return ("port $port is already in use. If A6 is still running from an earlier start (for example its pid files were`r`n" +
+          "      deleted with logs\), run .\stop-all.ps1 first - it finds A6 services by their port. Otherwise stop that`r`n" +
+          "      program or change $setting in .env")
+}
 function Rotate($name) {
   Ensure-Dirs; $f = Join-Path $LogDir "$name.log"; $max = [int](E "LOG_MAX_MB" "20") * 1MB
   if ((Test-Path $f) -and ((Get-Item $f).Length -gt $max)) { Move-Item -Force $f "$f.1" }
@@ -243,7 +248,7 @@ if ((Wants "agent") -and -not $SkipChecks -and $usesOllama) {
 if (Wants "agent") {
   if (Pid-Alive (Read-Pid "agent")) { Ok "agent already running (pid $(Read-Pid 'agent'))" }
   else {
-    if (Port-Busy $AgentHost $AgentPort) { Die "port $AgentPort is already in use - stop that program or change AGENT_PORT (and AGENT_URL) in .env" }
+    if (Port-Busy $AgentHost $AgentPort) { Die (Busy-Msg $AgentPort "AGENT_PORT (and AGENT_URL)") }
     Rotate "agent"; Banner "agent"
     Info "knowledge base: checking vectors for $(E 'EMBEDDING_PROVIDER' 'hash'):$(E 'EMBEDDING_MODEL' '') (logs\agent.log)"
     if ((Run-Logged "agent" (Join-Path $Root "ai") "`"$AiPy`" -m scripts.ingest_knowledge --if-needed") -ne 0) { Die "building the knowledge vectors failed - see the end of logs\agent.log" }
@@ -256,7 +261,7 @@ if (Wants "agent") {
 if (Wants "backend") {
   if (Pid-Alive (Read-Pid "backend")) { Ok "backend already running (pid $(Read-Pid 'backend'))" }
   else {
-    if (Port-Busy $BackendHost $BackendPort) { Die "port $BackendPort is already in use - stop that program or change BACKEND_PORT (and BACKEND_URL) in .env" }
+    if (Port-Busy $BackendHost $BackendPort) { Die (Busy-Msg $BackendPort "BACKEND_PORT (and BACKEND_URL)") }
     Rotate "backend"; Banner "backend"
     Start-Bg "backend" (Join-Path $Root "backend") "`"$BackendPy`" -m app"
     Wait-Healthy "backend" "http://${BackendHost}:$BackendPort/health" 60
@@ -267,7 +272,7 @@ if (Wants "backend") {
 if (Wants "frontend") {
   if (Pid-Alive (Read-Pid "frontend")) { Ok "frontend already running (pid $(Read-Pid 'frontend'))" }
   else {
-    if (Port-Busy $FrontHost $FrontPort) { Die "port $FrontPort is already in use - stop that program or change FRONTEND_PORT in .env" }
+    if (Port-Busy $FrontHost $FrontPort) { Die (Busy-Msg $FrontPort "FRONTEND_PORT") }
     Rotate "frontend"; Banner "frontend"
     $env:BACKEND_URL = E "BACKEND_URL" "http://127.0.0.1:$BackendPort"   # read by the /api proxy
     $env:NEXT_TELEMETRY_DISABLED = "1"                                   # no usage pings

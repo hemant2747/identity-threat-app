@@ -134,6 +134,12 @@ port_busy() {   # 0 if something already listens on host:port
   (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null
 }
 
+busy_msg() {   # busy_msg <port> <setting>: what to do when a port is taken
+  printf 'port %s is already in use. If A6 is still running from an earlier start (for example its pid files were\n' "$1"
+  printf '      deleted with logs/), run ./stop-all.sh first - it finds A6 services by their port. Otherwise stop that\n'
+  printf '      program or change %s in .env' "$2"
+}
+
 rotate() {   # move a big log aside before appending
   local f max; f="$(logf "$1")"; max=$(( ${LOG_MAX_MB:-20} * 1024 * 1024 ))
   if [ -f "$f" ] && [ "$(wc -c < "$f")" -gt "$max" ]; then mv -f "$f" "$f.1"; fi
@@ -284,7 +290,7 @@ fi
 if wants agent; then
   if pid_alive "$(read_pid agent)"; then ok "agent already running (pid $(read_pid agent))"
   else
-    port_busy "${AGENT_HOST:-127.0.0.1}" "${AGENT_PORT:-8100}" && die "port ${AGENT_PORT:-8100} is already in use - stop that program or change AGENT_PORT (and AGENT_URL) in .env"
+    port_busy "${AGENT_HOST:-127.0.0.1}" "${AGENT_PORT:-8100}" && die "$(busy_msg "${AGENT_PORT:-8100}" "AGENT_PORT (and AGENT_URL)")"
     rotate agent; banner agent
     say "  ..  knowledge base: checking vectors for ${EMBEDDING_PROVIDER:-hash}:${EMBEDDING_MODEL:-} (logs/agent.log)"
     ( cd ai && "$(venv_py .)" -m scripts.ingest_knowledge --if-needed ) >> "$(logf agent)" 2>&1 \
@@ -298,7 +304,7 @@ fi
 if wants backend; then
   if pid_alive "$(read_pid backend)"; then ok "backend already running (pid $(read_pid backend))"
   else
-    port_busy "${BACKEND_HOST:-127.0.0.1}" "${BACKEND_PORT:-8000}" && die "port ${BACKEND_PORT:-8000} is already in use - stop that program or change BACKEND_PORT (and BACKEND_URL) in .env"
+    port_busy "${BACKEND_HOST:-127.0.0.1}" "${BACKEND_PORT:-8000}" && die "$(busy_msg "${BACKEND_PORT:-8000}" "BACKEND_PORT (and BACKEND_URL)")"
     rotate backend; banner backend
     start_bg backend backend "$(venv_py .)" -m app
     wait_healthy backend "http://${BACKEND_HOST:-127.0.0.1}:${BACKEND_PORT:-8000}/health" 60 || die "backend did not start"
@@ -309,7 +315,7 @@ fi
 if wants frontend; then
   if pid_alive "$(read_pid frontend)"; then ok "frontend already running (pid $(read_pid frontend))"
   else
-    port_busy "${FRONTEND_HOST:-127.0.0.1}" "${FRONTEND_PORT:-3000}" && die "port ${FRONTEND_PORT:-3000} is already in use - stop that program or change FRONTEND_PORT in .env"
+    port_busy "${FRONTEND_HOST:-127.0.0.1}" "${FRONTEND_PORT:-3000}" && die "$(busy_msg "${FRONTEND_PORT:-3000}" "FRONTEND_PORT")"
     rotate frontend; banner frontend
     export BACKEND_URL="${BACKEND_URL:-http://127.0.0.1:${BACKEND_PORT:-8000}}"   # read by the /api proxy
     export NEXT_TELEMETRY_DISABLED=1                                              # no usage pings to Vercel
