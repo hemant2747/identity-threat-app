@@ -1,3 +1,10 @@
+# =============================================================================
+# GitHub Actions CI - runs on every push and pull request
+# Purpose : prove the repo works offline on Python 3.10 and 3.12, and gate on quality metrics.
+# Outcome : fails the build if a test fails or if F1 < 0.9, false positives > 0.1/day,
+#           any high-risk action is ungated, or the runbook retrieval misses.
+# Mirrors : .gitlab-ci.yml (same steps for GitLab)
+# =============================================================================
 name: ci
 on: [push, pull_request]
 jobs:
@@ -5,15 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.10", "3.12"]
+        python: ["3.10", "3.12"]                   # oldest supported and a current version
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4                  # get the code
       - uses: actions/setup-python@v5
         with: {python-version: "${{ matrix.python }}", cache: pip}
-      - run: pip install -e ".[all]"
-      - run: pytest -q                       # offline: fake LLM, hash embeddings, JSON vectors, mongomock
-      - run: python -m itdr.evaluate > a6_report.json
-      - run: |
+      - run: pip install -e ".[all]"               # every provider extra, so the factory tests run too
+      - run: pytest -q                             # offline: fake LLM, hash embeddings, JSON vectors, mongomock
+      - run: python -m itdr.evaluate > a6_report.json   # full evaluation report
+      - run: |                                     # quality gate on the report
           python - <<'PY'
           import json
           r = json.load(open("a6_report.json"))

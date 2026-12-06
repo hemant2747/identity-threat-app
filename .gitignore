@@ -1,15 +1,24 @@
-# local configuration and secrets
+# =============================================================================
+# .gitignore - files git must never commit
+# =============================================================================
+
+# local configuration and secrets (.env holds API keys) - but keep the example
 .env
 !.env.example
 
 # runtime data (the knowledge vectors in data/vectors/knowledge.json ARE committed)
+# audit log written by the agents
 data/audit/
+# evaluation reports
 data/eval/
+# LangGraph checkpoints when CHECKPOINTER=sqlite
 data/checkpoints.sqlite*
+# closed incidents remembered by the memory agent
 data/vectors/incident_memory.json
+# temp files from atomic JSON writes
 data/vectors/*.tmp
 
-# python
+# python build and cache artefacts
 __pycache__/
 *.py[cod]
 .venv/

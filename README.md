@@ -176,6 +176,7 @@ Offline results on the synthetic tenant: 4/4 attack chains (incident F1 1.0), 0 
 ## Project layout
 
 ```text
+docs/CODE_GUIDE.md    detailed code guide (start here to understand the code)
 core/                 platform: config (.env), LLM factory, embeddings, guardrails, audit, checkpoints, telemetry, chunking
 core/vectorstore/     VectorStore contract, JsonVectorStore, MongoVectorStore, LangChain retriever adapter
 itdr/                 the A6 agents: generator, normalize, detectors, identity_graph, correlation (narrative chain),
@@ -216,6 +217,9 @@ then run `python -m scripts.ingest_knowledge --force` and commit the updated `da
 | Ollama answers include `<think>` blocks | Stripped automatically; or use a non-reasoning model such as `llama3.1:8b` |
 | `git` says "dubious ownership" | `git config --global --add safe.directory E:/DEC-PROJECT-2026/a6-identity-threat-response` |
 
-## Background
+## Documentation
 
-The design, measurements, security model and interview kit for this project are in the guide *Project A6 - Identity Threat Detection and Response* and the companion book *Agentic AI Systems in Production*.
+- **[docs/CODE_GUIDE.md](docs/CODE_GUIDE.md)**: the detailed code guide - architecture, every file's purpose, outcome and dependencies, end-to-end call chains, the LangGraph graphs node by node, LangChain usage, the vector store, every configuration variable, data models, security design, tests, and how to extend the system.
+- **[data/README.md](data/README.md)**: what every data file is, the knowledge front matter and the JSON vector file format.
+- Every source file starts with a header (Purpose, Outcome, Used by, Uses) and has line-level comments.
+- The design, measurements, security model and interview kit are in the guide *Project A6 - Identity Threat Detection and Response* and the companion book *Agentic AI Systems in Production*.

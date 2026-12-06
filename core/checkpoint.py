@@ -1,53 +1,66 @@
-"""LangGraph checkpointer factory - CHECKPOINTER=memory|sqlite|mongo.
+"""core/checkpoint.py - LangGraph checkpointer factory: CHECKPOINTER=memory|sqlite|mongo.
 
-A checkpointer persists graph state after every super-step. That is what makes
-human-in-the-loop (``interrupt()``), crash recovery, and "time travel"
-debugging possible. In-memory is fine for tests; anything with an approval
-gate needs a durable one, because a human may approve hours later
-and from a different pod.
+Purpose
+    A checkpointer saves the state of a LangGraph thread after every step. That is what makes the
+    approval gate work: interrupt() pauses the response thread for an incident, the state is saved,
+    and Command(resume=...) continues it later - minutes or hours later, from another process.
 
-    memory -> langgraph.checkpoint.memory.InMemorySaver
-    sqlite -> data/checkpoints.sqlite   (pip install langgraph-checkpoint-sqlite)
-    mongo  -> MONGO_URI / MONGO_DB      (pip install langgraph-checkpoint-mongodb)
+        memory -> langgraph.checkpoint.memory.InMemorySaver   (lost when the process stops; tests)
+        sqlite -> data/checkpoints.sqlite                      (survives restarts; pip install -e ".[sqlite]")
+        mongo  -> MONGO_URI / MONGO_DB                          (survives restarts, shared by replicas; [mongo])
+
+Outcome
+    get_checkpointer() -> one saver object for this process; reset_checkpointer() forgets it.
+    If the package for sqlite/mongo is missing, a warning is logged and the in-memory saver is used.
+
+Used by
+    itdr/graph.py (response_graph() compiles the response graph with it), core/__init__.py (reset),
+    tests/test_itdr.py (restart-durability test).
+
+Uses
+    core/config.py; langgraph; optional langgraph-checkpoint-sqlite, langgraph-checkpoint-mongodb, pymongo.
 """
-from __future__ import annotations
+from __future__ import annotations  # postponed annotations
 
-import logging
+import logging  # warn when an optional package is missing
 
-from .config import get_settings
+from .config import get_settings  # CHECKPOINTER, DATA_DIR, MONGO_URI, MONGO_DB
 
-log = logging.getLogger(__name__)
-_SAVER = None
+log = logging.getLogger(__name__)  # logger "core.checkpoint"
+_SAVER = None  # the cached saver for this process
 
 
 def get_checkpointer():
-    global _SAVER
-    if _SAVER is not None:
-        return _SAVER
-    s = get_settings()
-    from langgraph.checkpoint.memory import InMemorySaver
+    """Return the configured checkpointer (built once per process)."""
+    global _SAVER  # we assign the module-level cache below
+    if _SAVER is not None:  # already built: reuse it (one connection per process)
+        return _SAVER  # reuse
+    s = get_settings()  # read CHECKPOINTER and connection settings
+    from langgraph.checkpoint.memory import InMemorySaver  # always available with langgraph
 
-    saver = InMemorySaver()
-    try:
-        if s.checkpointer == "sqlite":
-            import sqlite3
+    saver = InMemorySaver()  # default and fallback
+    try:  # optional packages may be missing
+        if s.checkpointer == "sqlite":  # SQLite file
+            import sqlite3  # standard library database driver
 
-            from langgraph.checkpoint.sqlite import SqliteSaver
+            from langgraph.checkpoint.sqlite import SqliteSaver  # [sqlite] extra
 
-            s.data_dir.mkdir(parents=True, exist_ok=True)
+            s.data_dir.mkdir(parents=True, exist_ok=True)  # make sure data/ exists
+            # check_same_thread=False: FastAPI may call the graph from different worker threads
             conn = sqlite3.connect(s.data_dir / "checkpoints.sqlite", check_same_thread=False)
-            saver = SqliteSaver(conn)
-        elif s.checkpointer == "mongo":
-            from langgraph.checkpoint.mongodb import MongoDBSaver
-            from pymongo import MongoClient
+            saver = SqliteSaver(conn)  # stores checkpoints in data/checkpoints.sqlite
+        elif s.checkpointer == "mongo":  # MongoDB
+            from langgraph.checkpoint.mongodb import MongoDBSaver  # [mongo] extra
+            from pymongo import MongoClient  # MongoDB driver
 
-            saver = MongoDBSaver(MongoClient(s.mongo_uri), db_name=s.mongo_db)
-    except ImportError as exc:
-        log.warning("checkpointer %s unavailable (%s); using in-memory", s.checkpointer, exc)
-    _SAVER = saver
-    return saver
+            saver = MongoDBSaver(MongoClient(s.mongo_uri), db_name=s.mongo_db)  # checkpoints collections in MONGO_DB
+    except ImportError as exc:  # optional package not installed
+        log.warning("checkpointer %s unavailable (%s); using in-memory", s.checkpointer, exc)  # fall back, keep running
+    _SAVER = saver  # cache for the next call
+    return saver  # the saver in use
 
 
 def reset_checkpointer() -> None:
-    global _SAVER
-    _SAVER = None
+    """Forget the cached saver (core.reset_all(); the restart test uses it to simulate a new process)."""
+    global _SAVER  # assign the module variable
+    _SAVER = None  # rebuilt on next use

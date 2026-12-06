@@ -1,2 +1,5 @@
+# Normalise line endings: store and check out text files with LF on every OS
+# (Python, PowerShell, YAML and JSON all read LF fine on Windows).
 * text=auto eol=lf
+# the vector JSON files are text too: keep them diff-able
 *.json text eol=lf

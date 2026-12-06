@@ -1,108 +1,126 @@
-"""Vector store contract shared by the JSON backend and the MongoDB backend.
+"""core/vectorstore/base.py - the vector store contract shared by the JSON and MongoDB backends.
 
-The filter language is a *subset of MongoDB query syntax* so the exact same
-filter dict works in three places:
-    * the JSON store (evaluated in Python by ``match_filter``)
-    * MongoDB ``find()`` (client mode)
-    * MongoDB ``$vectorSearch.filter`` / Cosmos ``cosmosSearch.filter``
-Supported: equality, $eq $ne $in $nin $lt $lte $gt $gte $exists, $and $or.
-Array fields follow Mongo semantics: {"techniques": {"$in": ["T1557"]}}
-matches when ANY element of the stored array is in the list.
+Purpose
+    Define the data types (Record, Hit), the VectorStore protocol every backend implements, the
+    EmbeddingMismatch error, and the metadata filter language.
+
+    The filter language is a subset of MongoDB query syntax, so the exact same filter dict works in:
+      * the JSON store (evaluated in Python by match_filter below)
+      * MongoDB find() (client mode)
+      * MongoDB $vectorSearch "filter" (atlas mode)
+    Supported: equality, $eq $ne $in $nin $lt $lte $gt $gte $exists, $and $or.
+    Array fields follow MongoDB semantics: {"techniques": {"$in": ["T1557"]}} matches when ANY element
+    of the stored array is in the list.
+
+Outcome
+    match_filter({"type": "runbook", "techniques": ["T1557"]}, {"techniques": {"$in": ["T1557"]}}) -> True
+    prefix_filter({"type": "runbook"}) -> {"metadata.type": "runbook"}   (MongoDB stores metadata in a sub-document)
+
+Used by
+    core/vectorstore/__init__.py (re-exports), json_store.py, mongo_store.py; itdr/knowledge.py uses Record.
 """
-from __future__ import annotations
+from __future__ import annotations  # postponed annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Iterator, Protocol, runtime_checkable
+from dataclasses import dataclass, field  # light data containers
+from typing import Any, Iterator, Protocol, runtime_checkable  # typing for the protocol
 
 
 @dataclass
 class Record:
-    id: str
-    text: str
-    metadata: dict[str, Any] = field(default_factory=dict)
-    vector: list[float] | None = None
+    """One item in a collection: a knowledge chunk or a remembered incident."""
+
+    id: str  # unique id, e.g. "rb-aitm-session-theft#2" or "INC-1a2b3c4d"
+    text: str  # the text that was embedded and is returned to the caller
+    metadata: dict[str, Any] = field(default_factory=dict)  # filterable fields: type, techniques, signals, ...
+    vector: list[float] | None = None  # the embedding (None when a backend returns records without vectors)
 
 
 @dataclass
 class Hit:
-    record: Record
-    score: float
+    """A search result: the record and its cosine similarity to the query (-1..1, higher is closer)."""
+
+    record: Record  # the matching record
+    score: float  # cosine similarity to the query
 
 
-@runtime_checkable
+@runtime_checkable  # allows isinstance(obj, VectorStore) checks
 class VectorStore(Protocol):
-    collection: str
+    """What every backend provides. Application code only uses these methods."""
 
-    def upsert(self, records: list[Record]) -> int: ...
-    def search(self, vector: list[float], k: int, filter: dict | None = None) -> list[Hit]: ...
-    def get(self, ids: list[str]) -> list[Record]: ...
-    def iter_records(self, filter: dict | None = None) -> Iterator[Record]: ...
-    def delete(self, filter: dict) -> int: ...
-    def count(self, filter: dict | None = None) -> int: ...
-    def reset(self) -> None: ...  # drop everything, adopt the current embedding fingerprint
+    collection: str  # collection name, e.g. "knowledge" or "incident_memory"
+
+    def upsert(self, records: list[Record]) -> int: ...  # insert or replace by id; returns how many
+    def search(self, vector: list[float], k: int, filter: dict | None = None) -> list[Hit]: ...  # top-k by cosine
+    def get(self, ids: list[str]) -> list[Record]: ...  # fetch by id
+    def iter_records(self, filter: dict | None = None) -> Iterator[Record]: ...  # scan (optionally filtered)
+    def delete(self, filter: dict) -> int: ...  # delete matching records; returns how many
+    def count(self, filter: dict | None = None) -> int: ...  # number of (matching) records
+    def reset(self) -> None: ...  # drop everything and adopt the current embedding fingerprint (ingest --force)
 
 
 class EmbeddingMismatch(RuntimeError):
-    """Raised when an index was built with a different embedding model."""
+    """Raised when a collection was built with a different embedding model/dimension than the current config."""
 
 
 # --------------------------------------------------------------------------- #
 # Filter evaluation (Python side)                                              #
 # --------------------------------------------------------------------------- #
 def _cmp(stored: Any, op: str, arg: Any) -> bool:
-    values = stored if isinstance(stored, list) else [stored]
-    if op == "$eq":
-        return any(v == arg for v in values) or stored == arg
-    if op == "$ne":
-        return not _cmp(stored, "$eq", arg)
-    if op == "$in":
-        return any(v in arg for v in values)
-    if op == "$nin":
-        return not any(v in arg for v in values)
-    if op == "$exists":
-        return (stored is not None) == bool(arg)
-    try:
-        if op == "$lt":
-            return any(v is not None and v < arg for v in values)
-        if op == "$lte":
-            return any(v is not None and v <= arg for v in values)
-        if op == "$gt":
-            return any(v is not None and v > arg for v in values)
-        if op == "$gte":
-            return any(v is not None and v >= arg for v in values)
-    except TypeError:
-        return False
-    raise ValueError(f"unsupported filter operator {op}")
+    """Apply one operator to one stored value (or list of values) the way MongoDB does."""
+    values = stored if isinstance(stored, list) else [stored]  # treat scalars as one-element lists
+    if op == "$eq":  # equality
+        return any(v == arg for v in values) or stored == arg  # any element equal, or the whole array equal
+    if op == "$ne":  # not equal
+        return not _cmp(stored, "$eq", arg)  # negation of $eq
+    if op == "$in":  # membership
+        return any(v in arg for v in values)  # any stored element appears in the given list
+    if op == "$nin":  # not in the list
+        return not any(v in arg for v in values)  # no stored element appears in the list
+    if op == "$exists":  # field present or absent
+        return (stored is not None) == bool(arg)  # field present (not None) or absent
+    try:  # ordering operators: compare each element, ignore missing values
+        if op == "$lt":  # less than
+            return any(v is not None and v < arg for v in values)  # any element below arg
+        if op == "$lte":  # less or equal
+            return any(v is not None and v <= arg for v in values)  # any element at or below arg
+        if op == "$gt":  # greater than
+            return any(v is not None and v > arg for v in values)  # any element above arg
+        if op == "$gte":  # greater or equal
+            return any(v is not None and v >= arg for v in values)  # any element at or above arg
+    except TypeError:  # comparing incompatible types (str < int): no match, like MongoDB
+        return False  # incomparable types never match
+    raise ValueError(f"unsupported filter operator {op}")  # anything else is a programming error
 
 
 def match_filter(meta: dict[str, Any], flt: dict | None) -> bool:
-    if not flt:
-        return True
-    for key, cond in flt.items():
-        if key == "$and":
-            if not all(match_filter(meta, c) for c in cond):
-                return False
-        elif key == "$or":
-            if not any(match_filter(meta, c) for c in cond):
-                return False
+    """True if a record's metadata satisfies a MongoDB-style filter (all top-level conditions must hold)."""
+    if not flt:  # no filter: everything matches
+        return True  # empty filter
+    for key, cond in flt.items():  # each condition
+        if key == "$and":  # every sub-filter must match
+            if not all(match_filter(meta, c) for c in cond):  # an $and branch failed
+                return False  # no match
+        elif key == "$or":  # at least one sub-filter must match
+            if not any(match_filter(meta, c) for c in cond):  # no $or branch matched
+                return False  # no match
         else:
-            stored = meta.get(key)
-            if isinstance(cond, dict) and cond and all(k.startswith("$") for k in cond):
-                if not all(_cmp(stored, op, arg) for op, arg in cond.items()):
-                    return False
-            elif not _cmp(stored, "$eq", cond):
-                return False
-    return True
+            stored = meta.get(key)  # value of the field (None if absent)
+            if isinstance(cond, dict) and cond and all(k.startswith("$") for k in cond):  # {"$in": [...], ...}
+                if not all(_cmp(stored, op, arg) for op, arg in cond.items()):  # an operator failed
+                    return False  # no match
+            elif not _cmp(stored, "$eq", cond):  # plain value means equality
+                return False  # value differs
+    return True  # every condition held
 
 
 def prefix_filter(flt: dict | None, prefix: str = "metadata.") -> dict:
-    """Rewrite {"type": "runbook"} -> {"metadata.type": "runbook"} for MongoDB."""
-    if not flt:
-        return {}
-    out: dict[str, Any] = {}
-    for k, v in flt.items():
-        if k in ("$and", "$or"):
-            out[k] = [prefix_filter(c, prefix) for c in v]
+    """Rewrite {"type": "runbook"} -> {"metadata.type": "runbook"} for MongoDB (metadata is a sub-document)."""
+    if not flt:  # no filter
+        return {}  # MongoDB empty filter
+    out: dict[str, Any] = {}  # rewritten filter
+    for k, v in flt.items():  # each key
+        if k in ("$and", "$or"):  # recurse into logical operators
+            out[k] = [prefix_filter(c, prefix) for c in v]  # rewrite the nested filters
         else:
-            out[prefix + k] = v
-    return out
+            out[prefix + k] = v  # field names get the prefix; conditions stay as they are
+    return out  # the MongoDB filter

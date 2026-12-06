@@ -1,90 +1,106 @@
-"""Tracing and lightweight metrics.
+"""core/telemetry.py - tracing spans and lightweight in-process metrics.
 
-If OTEL_ENDPOINT is set and opentelemetry is installed, spans go to an OTLP
-collector (Jaeger, Grafana Tempo, Azure Monitor via the collector). Otherwise
-``span()`` is a near-free no-op that still records durations in-process so the
-eval harness and /metrics endpoint can report latency percentiles.
+Purpose
+    Measure every agent node. If OTEL_ENDPOINT is set and the OpenTelemetry packages are installed,
+    spans go to an OTLP collector (Jaeger, Grafana Tempo, Azure Monitor via the collector). Otherwise
+    span() is a near-free no-op that still records durations, so /metrics and the evaluator can report
+    latency percentiles.
 
-Every agent node is wrapped with ``@traced("k1.synthesize")`` - one trace per
-request shows the whole multi-agent fan-out, which is how you debug "why was
-this answer slow / wrong" in production.
+Outcome
+    @traced("a6.detect")  -> wraps a function in a span named a6.detect and records its duration
+    incr("a6.kb_unavailable") -> increments a counter
+    latency_summary()     -> {"a6.detect": {"count", "p50_ms", "p95_ms", "max_ms"}, ...}
+    COUNTERS              -> {"http.200": 12, "a6.narrative_injection_flagged": 1, ...}
+
+Used by
+    itdr/graph.py (@traced on every node), itdr/correlation.py and itdr/knowledge.py (incr),
+    app/main.py (setup_tracing, /metrics, per-status HTTP counters).
+
+Uses
+    core/config.py (OTEL_ENDPOINT, SERVICE_NAME), numpy; optional opentelemetry-sdk / exporter ([otel] extra).
 """
-from __future__ import annotations
+from __future__ import annotations  # postponed annotations
 
-import functools
-import logging
-import time
-from collections import defaultdict
-from contextlib import contextmanager
-from typing import Any, Callable
+import functools  # wraps: keep the decorated function's name and docstring
+import logging  # log when tracing is enabled or unavailable
+import time  # perf_counter for durations
+from collections import defaultdict  # dicts that create missing keys automatically
+from contextlib import contextmanager  # build span() as a "with" block
+from typing import Any, Callable  # type hints
 
-import numpy as np
+import numpy as np  # percentiles
 
-from .config import get_settings
+from .config import get_settings  # OTEL_ENDPOINT, SERVICE_NAME
 
-log = logging.getLogger("telemetry")
-_tracer = None
-LATENCIES: dict[str, list[float]] = defaultdict(list)
-COUNTERS: dict[str, int] = defaultdict(int)
+log = logging.getLogger("telemetry")  # logger "telemetry"
+_tracer = None  # OpenTelemetry tracer when enabled, else None
+LATENCIES: dict[str, list[float]] = defaultdict(list)  # span name -> recent durations in ms
+COUNTERS: dict[str, int] = defaultdict(int)  # counter name -> count
 
 
 def setup_tracing() -> None:
-    global _tracer
-    s = get_settings()
-    if not s.otel_endpoint:
-        return
-    try:
-        from opentelemetry import trace
-        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-        from opentelemetry.sdk.resources import Resource
-        from opentelemetry.sdk.trace import TracerProvider
-        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    """Enable OpenTelemetry export if OTEL_ENDPOINT is set (called once by app/main.py)."""
+    global _tracer  # we set the module-level tracer
+    s = get_settings()  # current configuration
+    if not s.otel_endpoint:  # tracing not configured: keep the no-op behaviour
+        return  # nothing to do
+    try:  # optional packages
+        from opentelemetry import trace  # [otel] extra
+        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter  # OTLP exporter (gRPC)
+        from opentelemetry.sdk.resources import Resource  # service metadata
+        from opentelemetry.sdk.trace import TracerProvider  # span provider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor  # batches spans before export
 
-        provider = TracerProvider(resource=Resource.create({"service.name": s.service_name}))
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=s.otel_endpoint, insecure=True)))
-        trace.set_tracer_provider(provider)
-        _tracer = trace.get_tracer(s.service_name)
-        log.info("OpenTelemetry tracing -> %s", s.otel_endpoint)
-    except ImportError:
-        log.warning("OTEL_ENDPOINT set but opentelemetry packages not installed")
+        provider = TracerProvider(resource=Resource.create({"service.name": s.service_name}))  # names this service
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=s.otel_endpoint, insecure=True)))  # export
+        trace.set_tracer_provider(provider)  # make it the global provider
+        _tracer = trace.get_tracer(s.service_name)  # the tracer span() will use
+        log.info("OpenTelemetry tracing -> %s", s.otel_endpoint)  # confirm in the logs
+    except ImportError:  # packages missing: warn and continue without export
+        log.warning("OTEL_ENDPOINT set but opentelemetry packages not installed")  # tracing stays off
 
 
 @contextmanager
 def span(name: str, **attrs: Any):
-    t0 = time.perf_counter()
-    if _tracer is not None:
-        with _tracer.start_as_current_span(name) as sp:
-            for k, v in attrs.items():
-                sp.set_attribute(k, v if isinstance(v, (str, int, float, bool)) else str(v))
-            yield sp
+    """with span("name", key=value): ...  -> one trace span (if enabled) plus a recorded duration."""
+    t0 = time.perf_counter()  # start time
+    if _tracer is not None:  # real tracing
+        with _tracer.start_as_current_span(name) as sp:  # open a real span
+            for k, v in attrs.items():  # attach attributes (only simple types are allowed by OTel)
+                sp.set_attribute(k, v if isinstance(v, (str, int, float, bool)) else str(v))  # attributes on the span
+            yield sp  # run the with-block inside the span
     else:
-        yield None
-    LATENCIES[name].append((time.perf_counter() - t0) * 1000)
-    if len(LATENCIES[name]) > 5000:
-        del LATENCIES[name][:2500]
+        yield None  # no tracing: just run the block
+    LATENCIES[name].append((time.perf_counter() - t0) * 1000)  # record duration in milliseconds
+    if len(LATENCIES[name]) > 5000:  # keep memory bounded: drop the oldest half
+        del LATENCIES[name][:2500]  # drop the oldest half
 
 
 def traced(name: str) -> Callable:
-    def deco(fn: Callable) -> Callable:
-        @functools.wraps(fn)
+    """Decorator form of span(): @traced("a6.plan")."""
+
+    def deco(fn: Callable) -> Callable:  # receives the function
+        @functools.wraps(fn)  # keep fn's name/docstring (LangGraph and debuggers show them)
         def wrapper(*a, **kw):
-            with span(name):
-                return fn(*a, **kw)
+            with span(name):  # time the call
+                return fn(*a, **kw)  # call the original function
 
-        return wrapper
+        return wrapper  # the wrapped function
 
-    return deco
+    return deco  # the decorator
 
 
 def incr(name: str, n: int = 1) -> None:
-    COUNTERS[name] += n
+    """Increase counter `name` by n."""
+    COUNTERS[name] += n  # add n
 
 
 def latency_summary() -> dict[str, dict[str, float]]:
-    out = {}
-    for name, xs in LATENCIES.items():
-        if xs:
-            a = np.asarray(xs)
-            out[name] = {"count": len(xs), "p50_ms": float(np.percentile(a, 50)),
+    """Percentiles per span name, for /metrics."""
+    out = {}  # result
+    for name, xs in LATENCIES.items():  # each span name
+        if xs:  # skip names without measurements
+            a = np.asarray(xs)  # durations as an array
+            out[name] = {"count": len(xs), "p50_ms": float(np.percentile(a, 50)),  # count and percentiles
                          "p95_ms": float(np.percentile(a, 95)), "max_ms": float(a.max())}
-    return out
+    return out  # summary per span name
