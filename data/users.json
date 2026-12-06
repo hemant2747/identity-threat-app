@@ -1,0 +1,5 @@
+{
+  "frank": {"tenant": "contoso", "groups": ["secops"], "roles": ["Admin"], "title": "SOC lead - can approve containment"},
+  "hemant": {"tenant": "contoso", "groups": ["secops", "platform"], "roles": ["Admin"], "title": "Security engineer - can approve containment"},
+  "erin": {"tenant": "contoso", "groups": ["it-helpdesk"], "roles": [], "title": "Helpdesk analyst - read-only"}
+}

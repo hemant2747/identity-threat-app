@@ -1,0 +1,40 @@
+# Local infrastructure. Nothing here is needed for the offline or JSON-vector modes.
+#
+#   docker compose up -d mongo            MongoDB with vector search ($vectorSearch) on localhost:27017
+#   docker compose --profile ollama up -d  also run Ollama in a container (or use Ollama installed on Windows)
+#   docker compose --profile api up -d     the API itself on http://localhost:8000
+services:
+  mongo:
+    # mongod + mongot (the search process) in one container: supports $vectorSearch locally
+    image: mongodb/mongodb-atlas-local:latest
+    ports: ["27017:27017"]
+    volumes:
+      - mongo-db:/data/db
+      - mongo-config:/data/configdb
+      - mongo-mongot:/data/mongot
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 10s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+
+  api:
+    build: .
+    profiles: ["api"]
+    ports: ["8000:8000"]
+    env_file: [.env]
+    environment:
+      MONGO_URI: mongodb://mongo:27017/?directConnection=true
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    depends_on: [mongo]
+
+volumes:
+  mongo-db:
+  mongo-config:
+  mongo-mongot:
+  ollama:

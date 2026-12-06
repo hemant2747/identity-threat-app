@@ -1,0 +1,24 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}", cache: pip}
+      - run: pip install -e ".[all]"
+      - run: pytest -q                       # offline: fake LLM, hash embeddings, JSON vectors, mongomock
+      - run: python -m itdr.evaluate > a6_report.json
+      - run: |
+          python - <<'PY'
+          import json
+          r = json.load(open("a6_report.json"))
+          assert r["incidents"]["f1"] >= 0.9, "incident F1"
+          assert r["clean_background"]["fp_per_day"] <= 0.1, "false-positive budget"
+          assert r["high_risk_actions_gated_pct"] == 100.0, "ungated high-risk action"
+          assert r["runbook_retrieval"]["hit_at_k"] == 1.0, "runbook retrieval"
+          PY

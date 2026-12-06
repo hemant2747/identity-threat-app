@@ -1,0 +1,16 @@
+# Same gate as .github/workflows/ci.yml, for GitLab.
+stages: [test]
+test:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - pip install -e ".[all]"
+    - pytest -q
+    - python -m itdr.evaluate > a6_report.json
+    - >
+      python -c "import json; r=json.load(open('a6_report.json'));
+      assert r['incidents']['f1'] >= 0.9;
+      assert r['clean_background']['fp_per_day'] <= 0.1;
+      assert r['high_risk_actions_gated_pct'] == 100.0;
+      assert r['runbook_retrieval']['hit_at_k'] == 1.0"
+  artifacts: {when: always, paths: [a6_report.json]}
