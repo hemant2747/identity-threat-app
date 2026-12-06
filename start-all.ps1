@@ -217,7 +217,10 @@ if ((Wants "agent") -and -not $SkipChecks -and $usesOllama) {
   $have = @($tags.models | ForEach-Object { $_.name })
   $have += @($have | Where-Object { $_ -like "*:latest" } | ForEach-Object { $_.Split(":")[0] })
   $missing = @($need | Where-Object { $have -notcontains $_ })
-  if ($missing.Count -gt 0) { Die ("Ollama is running but these models are missing: {0}`r`n      Pull them once: {1}" -f ($missing -join ", "), (($missing | ForEach-Object { "ollama pull $_" }) -join " ; ")) }
+  if ($missing.Count -gt 0) {
+    $pulls = ($missing | ForEach-Object { "        ollama pull $_" }) -join "`r`n"
+    Die ("Ollama is running but these models are missing: {0}`r`n      Pull them once, then run this script again:`r`n{1}`r`n      Or use a model you already have (ollama list): set LLM_MODEL / EMBEDDING_MODEL in .env" -f ($missing -join ", "), $pulls)
+  }
   Ok "Ollama has $($need -join ', ')"
 }
 

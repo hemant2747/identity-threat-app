@@ -256,7 +256,9 @@ PY
       Or switch .env to the offline profile:  python env/apply.py offline"
   elif [ -n "$MISSING" ]; then
     die "Ollama is running but these models are missing: $MISSING
-      Pull them once:  $(for m in $MISSING; do printf 'ollama pull %s ; ' "$m"; done)"
+      Pull them once, then run this script again:
+$(for m in $MISSING; do printf '        ollama pull %s\n' "$m"; done)
+      Or use a model you already have (ollama list): set LLM_MODEL / EMBEDDING_MODEL in .env"
   fi
   ok "Ollama has ${NEED[*]}"
 fi
