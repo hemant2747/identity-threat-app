@@ -265,6 +265,7 @@ Also in `frontend/`: `app/globals.css` (the whole visual system: tokens and comp
 | `.env` | This machine's settings (git-ignored): the Ollama profile, a generated `AGENT_SERVICE_TOKEN` and `JWT_SECRET` | `ai/core/config.py`, `backend/app/config.py`, `start-all.*` (exports it for the frontend) |
 | `env/*.env` | Profiles (offline, ollama-json, ollama-mongo, openai, azure-openai, anthropic-ollama, lmstudio) | `env/apply.py` |
 | `env/apply.py` | Writes `.env` from `.env.example` + a profile, keeping secrets; `.env.bak` = previous file | `make env`, `tasks.ps1 env`, you |
+| `env/pick_ollama_models.py` | Chooses the Ollama models for a run: configured if pulled, else the best installed (measures the embedding size), else offline fallbacks | `start-all.sh`, `start-all.ps1` |
 | `start-all.sh`, `start-all.ps1` | First-run setup and start of agent -> backend -> frontend, health waits, logs appended to `logs/` | you, CI (e2e job) |
 | `stop-all.sh`, `stop-all.ps1` | Stop the services and their child processes | you, `start-all.* -f` on Ctrl+C |
 | `logs/README.md` | What each log file holds and how to follow one request through all three | you |
@@ -296,7 +297,8 @@ start-all.sh
  ├─ setup_python ai  "[ollama,openai,anthropic,mongo,sqlite]"  -> ai/.venv + pip install -e   (only when pyproject/extras changed)
  ├─ setup_python backend "[dev]"                               -> backend/.venv + pip install -e
  ├─ npm ci in frontend/                                        (only when package-lock.json changed)
- ├─ Ollama check (LLM_PROVIDER or EMBEDDING_PROVIDER = ollama): GET $OLLAMA_BASE_URL/api/tags has the models?
+ ├─ Ollama (LLM_PROVIDER or EMBEDDING_PROVIDER = ollama): env/pick_ollama_models.py -> configured models if pulled,
+ │    else the best installed ones (or offline fallbacks), exported for this run only; .env unchanged
  ├─ agent:    ai/scripts/ingest_knowledge.py --if-needed -> python -m agent_api   >> logs/agent.log    wait /health
  ├─ backend:  python -m app                                                       >> logs/backend.log  wait /health
  └─ frontend: npm run dev (BACKEND_URL exported)                                  >> logs/frontend.log wait /login
@@ -812,7 +814,8 @@ Replace the `else` branch in `IdentityActionExecutor.execute` (`ai/itdr/response
 | Symptom | Cause | Fix |
 |---|---|---|
 | `start-all`: "Ollama is not answering" | Ollama is not running | Start the Ollama app or `ollama serve`, then start again (or `python env/apply.py offline`) |
-| `start-all`: "these models are missing" | Model not pulled | `ollama pull qwen3:8b`, `ollama pull nomic-embed-text` |
+| `start-all`: "qwen3:8b is not installed - using X for this run" | Model in `.env` not pulled; an installed one is used | Fine as is; `ollama pull qwen3:8b` to use the configured model next start |
+| `start-all`: "no Ollama chat model installed - using the built-in offline model" | No chat model in Ollama | Narratives are template text until you `ollama pull qwen3:8b` (or `qwen3:4b`, `llama3.2:3b`) |
 | `start-all`: "port 8000 is already in use" | Another program, or an old run started by hand | Stop it, or change `BACKEND_PORT` + `BACKEND_URL` (same for 8100 / 3000) |
 | `start-all`: "<service> stopped while starting" | The service crashed on start | The script prints the last 25 lines of its log; read the full `logs/<service>.log` |
 | Console: "agent service unavailable - is it running?" | Agent process stopped | `./start-all.sh --status`; `./start-all.sh agent`; read `logs/agent.log` |

@@ -10,7 +10,8 @@
            window through cmd.exe so its output is appended byte-for-byte (PowerShell's own >> would write
            UTF-16 on Windows PowerShell 5.1 and mix encodings in the file).
            First run: creates .env (if missing) and AGENT_SERVICE_TOKEN (if empty), ai\.venv and backend\.venv
-           with pip install -e, frontend\node_modules with npm ci, checks Ollama when .env uses it, and builds
+           with pip install -e, frontend\node_modules with npm ci, checks Ollama when .env uses it (a model that
+           is not pulled is replaced by the best installed one for this run), and builds
            the knowledge vectors for the configured embedding model if needed.
 
  Usage   : .\start-all.ps1                     start everything
@@ -205,23 +206,22 @@ if ((Wants "frontend") -and -not $NoInstall) {
   }
 }
 
-# ---- Ollama: running, and the configured models pulled?
+# ---- Ollama: running? Use the configured models, or the best installed ones (env\pick_ollama_models.py)
 $usesOllama = ((E "LLM_PROVIDER" "fake") -eq "ollama") -or ((E "EMBEDDING_PROVIDER" "hash") -eq "ollama")
 if ((Wants "agent") -and -not $SkipChecks -and $usesOllama) {
   $ollama = (E "OLLAMA_BASE_URL" "http://localhost:11434").TrimEnd("/")
-  $need = @()
-  if ((E "LLM_PROVIDER" "") -eq "ollama") { $need += (E "LLM_MODEL" "qwen3:8b") }
-  if ((E "EMBEDDING_PROVIDER" "") -eq "ollama") { $need += (E "EMBEDDING_MODEL" "nomic-embed-text") }
-  try { $tags = Invoke-RestMethod -Uri "$ollama/api/tags" -TimeoutSec 5 }
-  catch { Die "Ollama is not answering at $ollama. Start the Ollama app (or run: ollama serve), then run this script again. Or switch to the offline profile: py env\apply.py offline" }
-  $have = @($tags.models | ForEach-Object { $_.name })
-  $have += @($have | Where-Object { $_ -like "*:latest" } | ForEach-Object { $_.Split(":")[0] })
-  $missing = @($need | Where-Object { $have -notcontains $_ })
-  if ($missing.Count -gt 0) {
-    $pulls = ($missing | ForEach-Object { "        ollama pull $_" }) -join "`r`n"
-    Die ("Ollama is running but these models are missing: {0}`r`n      Pull them once, then run this script again:`r`n{1}`r`n      Or use a model you already have (ollama list): set LLM_MODEL / EMBEDDING_MODEL in .env" -f ($missing -join ", "), $pulls)
+  $pick = & $AiPy (Join-Path $Root "env\pick_ollama_models.py") $ollama (E "LLM_PROVIDER" "fake") (E "LLM_MODEL" "qwen3:8b") `
+            (E "EMBEDDING_PROVIDER" "hash") (E "EMBEDDING_MODEL" "nomic-embed-text") (E "EMBEDDING_DIM" "768")
+  foreach ($line in @($pick)) {                     # KEY=VALUE lines from the picker
+    if ($line -eq "ERROR=unreachable") { Die "Ollama is not answering at $ollama. Start the Ollama app (or run: ollama serve), then run this script again. Or switch to the offline profile: py env\apply.py offline" }
+    elseif ($line -like "NOTE=*") { Warn $line.Substring(5) }                  # a substitution to know about
+    elseif ($line -match '^(LLM_PROVIDER|LLM_MODEL|EMBEDDING_PROVIDER|EMBEDDING_MODEL|EMBEDDING_DIM)=(.*)$') {
+      Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]                    # this run only; .env is not changed
+    }
   }
-  Ok "Ollama has $($need -join ', ')"
+  $chat = if ((E "LLM_PROVIDER" "") -eq "fake") { "built-in offline model" } else { "$(E 'LLM_PROVIDER' ''):$(E 'LLM_MODEL' '')" }
+  $emb = if ((E "EMBEDDING_PROVIDER" "") -eq "hash") { "offline hash embeddings" } else { "$(E 'EMBEDDING_PROVIDER' ''):$(E 'EMBEDDING_MODEL' '')" }
+  Ok "models: chat $chat, embeddings $emb ($(E 'EMBEDDING_DIM' '') dims)"
 }
 
 # ---- agent service

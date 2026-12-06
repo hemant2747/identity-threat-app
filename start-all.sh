@@ -15,7 +15,8 @@
 #             * creates .env from .env.example if missing, and generates AGENT_SERVICE_TOKEN if it is empty;
 #             * creates ai/.venv and backend/.venv and installs each service (pip install -e);
 #             * installs the frontend's node_modules (npm ci);
-#             * checks Ollama is running and has the models from .env (when an Ollama provider is configured);
+#             * checks Ollama is running; if a model named in .env is not pulled, uses the best installed one
+#               for this run (env/pick_ollama_models.py), or the offline model when none is installed;
 #             * builds the knowledge vectors for the configured embedding model if needed (ingest --if-needed).
 #
 # Usage   : ./start-all.sh                    start everything (returns when all three are healthy)
@@ -233,34 +234,25 @@ if wants frontend && [ "$INSTALL" = 1 ]; then
   fi
 fi
 
-# ---- Ollama: running, and the configured models pulled?
+# ---- Ollama: running? Use the configured models, or the best installed ones (env/pick_ollama_models.py)
 if wants agent && [ "$CHECKS" = 1 ] && { [ "${LLM_PROVIDER:-fake}" = ollama ] || [ "${EMBEDDING_PROVIDER:-hash}" = ollama ]; }; then
   OLLAMA="${OLLAMA_BASE_URL:-http://localhost:11434}"
-  NEED=()
-  [ "${LLM_PROVIDER:-}" = ollama ] && NEED+=("${LLM_MODEL:-qwen3:8b}")
-  [ "${EMBEDDING_PROVIDER:-}" = ollama ] && NEED+=("${EMBEDDING_MODEL:-nomic-embed-text}")
-  MISSING="$("$(venv_py ai)" - "$OLLAMA" "${NEED[@]}" <<'PY'
-import json, sys, urllib.request
-url, need = sys.argv[1].rstrip("/"), sys.argv[2:]
-try:
-    tags = json.load(urllib.request.urlopen(url + "/api/tags", timeout=5))
-except Exception:
-    print("UNREACHABLE"); sys.exit(0)
-have = {m["name"] for m in tags.get("models", [])}
-have |= {n.split(":")[0] for n in have if n.endswith(":latest")}   # "nomic-embed-text" == "nomic-embed-text:latest"
-print(" ".join(n for n in need if n not in have))
-PY
-)"
-  if [ "$MISSING" = "UNREACHABLE" ]; then
-    die "Ollama is not answering at $OLLAMA. Start the Ollama app (or run: ollama serve), then run this script again.
-      Or switch .env to the offline profile:  python env/apply.py offline"
-  elif [ -n "$MISSING" ]; then
-    die "Ollama is running but these models are missing: $MISSING
-      Pull them once, then run this script again:
-$(for m in $MISSING; do printf '        ollama pull %s\n' "$m"; done)
-      Or use a model you already have (ollama list): set LLM_MODEL / EMBEDDING_MODEL in .env"
-  fi
-  ok "Ollama has ${NEED[*]}"
+  PICK="$("$(venv_py ai)" env/pick_ollama_models.py "$OLLAMA" "${LLM_PROVIDER:-fake}" "${LLM_MODEL:-qwen3:8b}" \
+          "${EMBEDDING_PROVIDER:-hash}" "${EMBEDDING_MODEL:-nomic-embed-text}" "${EMBEDDING_DIM:-768}")"
+  while IFS= read -r line; do                      # KEY=VALUE lines from the picker
+    line="${line%$'\r'}"
+    case "$line" in
+      ERROR=unreachable)
+        die "Ollama is not answering at $OLLAMA. Start the Ollama app (or run: ollama serve), then run this script again.
+      Or switch .env to the offline profile:  python env/apply.py offline" ;;
+      NOTE=*) warn "${line#NOTE=}" ;;              # a substitution the person should know about
+      LLM_PROVIDER=*|LLM_MODEL=*|EMBEDDING_PROVIDER=*|EMBEDDING_MODEL=*|EMBEDDING_DIM=*)
+        export "${line?}" ;;                       # this run only; .env is not changed
+    esac
+  done <<< "$PICK"
+  CHAT="${LLM_PROVIDER}:${LLM_MODEL}"; [ "$LLM_PROVIDER" = fake ] && CHAT="built-in offline model"
+  EMB="${EMBEDDING_PROVIDER}:${EMBEDDING_MODEL}"; [ "$EMBEDDING_PROVIDER" = hash ] && EMB="offline hash embeddings"
+  ok "models: chat $CHAT, embeddings $EMB (${EMBEDDING_DIM} dims)"
 fi
 
 # ---- agent service

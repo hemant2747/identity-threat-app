@@ -49,7 +49,9 @@ ollama pull nomic-embed-text
 
 Then open **http://127.0.0.1:3000**, sign in as `frank` (admin), press **Run detection**, open an incident and approve or reject the high-risk steps. Sign in as `erin` in another tab to see the read-only view.
 
-On the first run the script creates `.env` (if missing) and a shared `AGENT_SERVICE_TOKEN`, creates `ai/.venv` and `backend/.venv`, installs the frontend's `node_modules`, checks Ollama has the models, builds the knowledge vectors for the configured embedding model, then starts **agent → backend → frontend** and waits until each answers its health check. Later starts take seconds.
+On the first run the script creates `.env` (if missing) and a shared `AGENT_SERVICE_TOKEN`, creates `ai/.venv` and `backend/.venv`, installs the frontend's `node_modules`, checks Ollama, builds the knowledge vectors for the embedding model in use, then starts **agent → backend → frontend** and waits until each answers its health check. Later starts take seconds.
+
+**Models that are not pulled.** If the chat or embedding model named in `.env` is not installed in Ollama, `start-all` uses the best installed one for that run and says so (for example `qwen3:8b is not installed - using llama3.2:3b for this run`); with no chat model at all it uses the built-in offline model, with no embedding model the offline hash embeddings. `.env` is not changed, so after `ollama pull qwen3:8b` the next start uses it. The choice is made by `env/pick_ollama_models.py`.
 
 | Command | What it does |
 |---|---|
@@ -226,7 +228,7 @@ Drop a markdown file in `ai/data/knowledge/` with front matter (`id`, `title`, `
 | Symptom | Fix |
 |---|---|
 | `Ollama is not answering at http://localhost:11434` | start the Ollama app (or `ollama serve`), then `./start-all.sh` again |
-| `these models are missing: qwen3:8b` | `ollama pull qwen3:8b` (and `ollama pull nomic-embed-text`) |
+| `qwen3:8b is not installed - using <model> for this run` | Works as is; `ollama pull qwen3:8b` to use the configured model (about 5 GB; `qwen3:4b` is lighter - set `LLM_MODEL` in `.env`) |
 | `port 8000 is already in use` | another program uses it: stop it, or change `BACKEND_PORT` and `BACKEND_URL` in `.env` |
 | console says "agent service unavailable" | the agent is down: `./start-all.sh --status`, then read the end of `logs/agent.log` |
 | "backend and agent service tokens do not match" | `AGENT_SERVICE_TOKEN` differs (an `ai/.env` or `backend/.env` override?) - keep one value in the root `.env` |
